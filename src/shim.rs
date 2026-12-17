@@ -1,0 +1,19 @@
+// Not application code: this file only feeds the .s sources to the LLVM
+// assembler that ships inside rustc. No Rust function ends up in the program.
+#![no_std]
+#![no_main]
+core::arch::global_asm!(
+    include_str!("defs.s"),
+    include_str!("pdf.s"),
+    include_str!("text.s"),
+    include_str!("edit.s"),
+    include_str!("render.s"),
+    include_str!("main.s"),
+    include_str!("data.s"),
+    include_str!("rsrc.s"),
+    options(raw)
+);
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    loop {}
+}

@@ -1,0 +1,394 @@
+# ============================================================================
+#  data.s - constants, tables, zero-initialised storage, icon resource
+# ============================================================================
+text_end:
+.section .rdata,"dr"
+ .p2align 4
+absmask: .quad 0x7FFFFFFFFFFFFFFF,0x7FFFFFFFFFFFFFFF
+identity: .double 1,0,0,1,0,0
+defbox: .double 0,0,612,792
+c1: .double 1
+c4: .double 4
+c6: .double 6
+c96: .double 96
+c100: .double 100
+c255: .double 255
+c600: .double 600
+c900: .double 900
+c1000: .double 1000
+c10000: .double 10000
+c3m: .double 3000000
+c4e4: .double 40000
+cbig: .double 1e300
+ceps: .double 0.0001
+c0001: .double 0.001
+c006: .double 0.06
+c018: .double 0.18
+c025: .double 0.25
+c035: .double 0.35
+chalf: .double 0.5
+c06: .double 0.6
+c075: .double 0.75
+c099: .double 0.99
+c12: .double 0.75
+c125: .double 1.25
+c16: .double 1.6
+casc: .double 0.88
+cdesc: .double -0.24
+cm180: .double -180
+clead: .double 1.35
+zmin: .double 0.1
+zmax: .double 16
+zopen: .double 1
+pow10:
+ .double 1e0,1e1,1e2,1e3,1e4,1e5,1e6,1e7,1e8,1e9,1e10,1e11,1e12,1e13,1e14,1e15,1e16,1e17,1e18
+hexdig: .ascii "0123456789ABCDEF"
+
+# inflate tables
+lenbase: .short 3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258
+lenext: .byte 0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
+dstbase: .short 1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577
+dstext: .byte 0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
+clorder: .byte 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
+
+# PDF names
+ .irp k,Length,Filter,DecodeParms,Predictor,FlateDecode,Fl,ASCII85Decode,A85,ASCIIHexDecode,Root,Encrypt,Type,ObjStm,XRef,N,First,Pages,Kids,Count,Contents,Font,XObject,Subtype,Form,Resources,Matrix,BaseFont,Type0,Type3,Encoding,BaseEncoding,MacRomanEncoding,Differences,Widths,FirstChar,FontMatrix,DescendantFonts,DW,W,ToUnicode,Size,stream,beginbfchar,beginbfrange
+ DK \k
+ .endr
+ .p2align 4
+attrkeys:                  # 16 bytes each, same order as pg_attr
+ .asciz "Resources"
+ .p2align 4
+ .asciz "MediaBox"
+ .p2align 4
+ .asciz "CropBox"
+ .p2align 4
+ .asciz "Rotate"
+ .p2align 4
+# key lists for dict_copy
+sk_none: .byte 0
+sk_font: .asciz "Font"
+ .byte 0
+sk_extg: .asciz "ExtGState"
+ .byte 0
+sk_inkgs: .asciz "InkGS"
+ .byte 0
+sk_contents: .asciz "Contents"
+ .byte 0
+sk_contres: .ascii "Contents\0Resources\0\0"
+sk_stream: .ascii "Length\0Filter\0DecodeParms\0\0"
+sk_streamres: .ascii "Length\0Filter\0DecodeParms\0Resources\0\0"
+sk_trailer: .ascii "Type\0Size\0W\0Index\0Filter\0DecodeParms\0Length\0Prev\0XRefStm\0\0"
+
+# glyph names; 0x01 + word sets the running code
+gnames:
+ .ascii "space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright asterisk plus comma hyphen period slash zero one two three four five six seven eight nine colon semicolon less equal greater question at "
+ .byte 1
+ .short 0x5B
+ .ascii "bracketleft backslash bracketright asciicircum underscore grave "
+ .byte 1
+ .short 0x7B
+ .ascii "braceleft bar braceright asciitilde "
+ .byte 1
+ .short 0xA1
+ .ascii "exclamdown cent sterling currency yen brokenbar section dieresis copyright ordfeminine guillemotleft logicalnot softhyphen registered macron degree plusminus twosuperior threesuperior acute mu paragraph periodcentered cedilla onesuperior ordmasculine guillemotright onequarter onehalf threequarters questiondown "
+ .ascii "Agrave Aacute Acircumflex Atilde Adieresis Aring AE Ccedilla Egrave Eacute Ecircumflex Edieresis Igrave Iacute Icircumflex Idieresis Eth Ntilde Ograve Oacute Ocircumflex Otilde Odieresis multiply Oslash Ugrave Uacute Ucircumflex Udieresis Yacute Thorn germandbls "
+ .ascii "agrave aacute acircumflex atilde adieresis aring ae ccedilla egrave eacute ecircumflex edieresis igrave iacute icircumflex idieresis eth ntilde ograve oacute ocircumflex otilde odieresis divide oslash ugrave uacute ucircumflex udieresis yacute thorn ydieresis "
+ .byte 1
+ .short 0x2013
+ .ascii "endash emdash "
+ .byte 1
+ .short 0x2018
+ .ascii "quoteleft quoteright quotesinglbase "
+ .byte 1
+ .short 0x201C
+ .ascii "quotedblleft quotedblright quotedblbase "
+ .byte 1
+ .short 0x2020
+ .ascii "dagger daggerdbl bullet "
+ .byte 1
+ .short 0x2026
+ .ascii "ellipsis "
+ .byte 1
+ .short 0x2212
+ .ascii "minus "
+ .byte 1
+ .short 0x20AC
+ .ascii "Euro "
+ .byte 1
+ .short 0x2122
+ .ascii "trademark "
+ .byte 1
+ .short 0xFB00
+ .ascii "ff fi fl ffi ffl "
+ .byte 0
+ligs: .ascii "ff\0\0fi\0\0fl\0\0ffi\0ffl\0"
+ .p2align 3
+ligcodes:
+ .quad 0x00660066,0xFB00,0x00660069,0xFB01,0x0066006C,0xFB02,0x006600660069,0xFB03,0x00660066006C,0xFB04
+
+# subset font tables in directory order: cvt fpgm glyf head hhea hmtx loca maxp prep
+fb_tags: .ascii "cvt fpgmglyfheadhheahmtxlocamaxpprep"
+
+# WinRT / COM ids
+.macro GUID name,a,b,c,d,e,f,g,h,i,j,k
+\name: .long \a
+ .short \b,\c
+ .byte \d,\e,\f,\g,\h,\i,\j,\k
+.endm
+ .p2align 4
+iids_handler:
+ GUID IID_IUnknown,0,0,0,0xC0,0,0,0,0,0,0,0x46
+ GUID IID_IAgileObject,0x94EA2B94,0xE9CC,0x49E0,0xC0,0xFF,0xEE,0x64,0xCA,0x8F,0x5B,0x90
+ # AsyncOperationCompletedHandler<PdfDocument>, AsyncActionCompletedHandler
+ GUID IID_HandlerDoc,0x8D4950B3,0x629D,0x5D7D,0x84,0xCC,0x04,0xC0,0xDC,0xF7,0x94,0x2B
+ GUID IID_HandlerAct,0xA4ED5C81,0x76C9,0x40BD,0x8B,0xE6,0xB1,0xD9,0x0F,0xB2,0x0A,0xE7
+iids_stream:
+ GUID IID_IUnknown2,0,0,0,0xC0,0,0,0,0,0,0,0x46
+ GUID IID_IStream,0x0000000C,0,0,0xC0,0,0,0,0,0,0,0x46
+ GUID IID_ISequentialStream,0x0C733A30,0x2A1C,0x11CE,0xAD,0xE5,0x00,0xAA,0x00,0x44,0x77,0x3D
+ GUID IID_IAsyncInfo,0x00000036,0,0,0xC0,0,0,0,0,0,0,0x46
+ GUID IID_IRandomAccessStream,0x905A0FE1,0xBC53,0x11DF,0x8C,0x49,0x00,0x1E,0x4F,0xC6,0x86,0xDA
+ GUID IID_IPdfDocumentStatics,0x433A0B5F,0xC007,0x4788,0x90,0xF2,0x08,0x14,0x3D,0x92,0x25,0x99
+ GUID IID_IPdfPageRenderOptions,0x3C98056F,0xB7CF,0x4C29,0x9A,0x04,0x52,0xD9,0x02,0x67,0xF4,0x25
+ GUID CLSID_Bmp,0x69BE8BB4,0xD66D,0x47C8,0x86,0x5A,0xED,0x15,0x89,0x43,0x37,0x82
+
+# toolbar: id, width, icon (Segoe MDL2 Assets), 0, label - 32 bytes each
+.macro BTN id,w,icon,label
+ .p2align 5
+ .short \id,\w,\icon,0
+ .asciz "\label"
+.endm
+ .p2align 5
+buttons:
+ BTN 1,46,0xE8E5,"열기"
+ BTN 2,46,0xE74E,"저장"
+ BTN 3,62,0xE792,"다른 이름"
+ BTN 0,11,0,""
+ BTN 10,46,0xE7C2,"이동"
+ BTN 11,46,0xE8D2,"텍스트"
+ BTN 12,46,0xE76D,"펜"
+ BTN 13,50,0xE7E6,"형광펜"
+ BTN 0,11,0,""
+ BTN 40,28,0,""
+ BTN 41,28,0,""
+ BTN 42,28,0,""
+ BTN 43,28,0,""
+ BTN 44,28,0xE738,""
+ BTN 45,36,0,""
+ BTN 46,28,0xE710,""
+ BTN 0,11,0,""
+ BTN 20,54,0xE7A7,"실행취소"
+ BTN 21,54,0xE7A6,"다시실행"
+ BTN 0,11,0,""
+ BTN 30,42,0xE71F,"축소"
+ BTN 31,42,0xE8A3,"확대"
+ BTN 32,42,0xE9A6,"맞춤"
+ BTN 0xFFFF,0,0,""
+ .p2align 5
+colors: .long 0x1A1A1A,0x2B2BD6,0xC8641E,0x3C8C1E      # black red blue green (BGR)
+hcolors: .long 0x5CF0FF,0xC8BEFF,0xFFE6B4,0xB4F5C8     # yellow pink sky mint
+keymap:                    # key | 0x100 ctrl | 0x200 shift, command
+ .short 0x14F,1, 0x153,2, 0x353,3, 0x15A,20, 0x159,21, 0x35A,21
+ .short 0x6B,31, 0xBB,31, 0x16B,31, 0x1BB,31, 0x6D,30, 0xBD,30, 0x16D,30, 0x1BD,30
+ .short 0x30,32, 0x130,32, 0x60,32, 0x31,34, 0x131,34, 0x32,33, 0x132,33
+ .short 0x56,10, 0x54,11, 0x50,12, 0x48,13, 0x1B,10
+ .short 0x21,50, 0x22,51, 0x24,52, 0x23,53, 0x26,54, 0x28,55, 0x25,56, 0x27,57, 0,0
+ .p2align 1
+dlgfilter:
+ .short 'P','D','F',' ','(','*','.','p','d','f',')',0,'*','.','p','d','f',0,0
+dlgext: .short 'p','d','f',0
+emptystr: .short 0
+
+.data
+ .p2align 3
+zoom: .double 1
+scale: .double 1
+dpi: .long 96
+mode: .long M_HAND
+textsize: .long 14
+barh: .long 54
+gap: .long 12
+an_page: .long -1
+
+# ---- zero-initialised storage ------------------------------------------------
+.bss
+ .p2align 4
+.macro VAR name,size=8
+ .globl \name
+\name: .skip \size
+.endm
+ VAR errsp
+ VAR errbp
+ VAR docbuf
+ VAR doclen
+ VAR doccommit
+ VAR wp
+ VAR objtab
+ VAR trailer
+ VAR prevxref
+ VAR a_doc,32
+ VAR a_tmp,32
+ VAR curarena
+ VAR pg_attr,32
+ VAR pg_ptr
+ VAR fontlist
+ VAR cur_run
+ VAR cur_adv
+ VAR st_lenpos
+ VAR st_start
+ VAR p2k
+ VAR p2u,48
+ VAR mtmp,48
+ VAR tm_,48
+ VAR tlm,48
+ VAR gs_cur,112
+ VAR grpbox,32
+ VAR ed_pt,16
+ VAR ed_size
+ VAR fb_dc
+ VAR fb_ttf
+ VAR fb_ttflen
+ VAR fb_upem
+ VAR pgw
+ VAR pgh
+ VAR pgy
+ VAR pk_u
+ VAR pk_v
+ VAR uc_x
+ VAR uc_y
+ VAR qfreq
+ VAR qnow
+ VAR velx
+ VAR vely
+ VAR fltx
+ VAR flty
+ VAR dragt
+ VAR hwnd
+ VAR hinst
+ VAR h_edit
+ VAR h_editfont
+ VAR oldeditproc
+ VAR font_ui
+ VAR font_ico
+ VAR font_big
+ VAR backdc
+ VAR backbmp
+ VAR ev_work
+ VAR ev_done
+ VAR ev_async
+ VAR statics
+ VAR options
+ VAR pdfdoc
+ VAR hsval
+ VAR hshdr,32
+ VAR handler,16
+ VAR vt_handler,32
+ VAR vt_stream,112
+ VAR cachebytes
+ VAR g_lock,40
+ VAR errcode,4
+ VAR inguard,4
+ VAR uithread,4
+ VAR objmax,4
+ VAR encrypted,4
+ VAR xrefstm,4
+ VAR resnum,4
+ VAR inf_over,4
+ VAR pw_left,4
+ VAR pw_depth,4
+ VAR pg_num,4
+ VAR pg_qdepth,4
+ VAR nruns,4
+ VAR gsd,4
+ VAR gsbase,4
+ VAR formdepth,4
+ VAR tpos,4
+ VAR umapmax,4
+ VAR grpn,4
+ VAR grplen,4
+ VAR txn,4
+ VAR fb_need,4
+ VAR fb_num,4
+ VAR fb_n,4
+ VAR ed_color,4
+ VAR ed_new,4
+ VAR cmd_load,4
+ VAR load_hr,4
+ VAR new_npages,4
+ VAR npages,4
+ VAR docgen,4
+ VAR vis0,4
+ VAR vis1,4
+ VAR curpage,4
+ VAR docw,4
+ VAR doch,4
+ VAR scrollx,4
+ VAR scrolly,4
+ VAR clientw,4
+ VAR clienth,4
+ VAR usetick,4
+ VAR j_gen,4
+ VAR j_page,4
+ VAR j_kind,4
+ VAR j_w,4
+ VAR j_x,4                  # j_x .. j_fh are copied as a block into a slot
+ VAR j_y,4
+ VAR j_rw,4
+ VAR j_rh,4
+ VAR j_fw,4
+ VAR j_fh,4
+ VAR drag,4
+ VAR dragx,4
+ VAR dragy,4
+ VAR curx,4
+ VAR cury,4
+ VAR hotbtn,4
+ VAR coloridx,4
+ VAR pen_page,4
+ VAR pen_n,4
+ VAR ringpos,4
+ VAR hist_i,4
+ VAR hist_n,4
+ VAR saved_i,4
+ VAR ix_ok,4
+ VAR an_ok,4
+ VAR an_err,4
+ VAR hov_on,4
+ .p2align 4
+ VAR numbuf,64
+ VAR xent,16
+ VAR fb_name,32
+ VAR fb_entry,64
+ VAR fb_tab,144
+ VAR fmtbuf,128
+ VAR keybuf,144
+ VAR ctab,256
+ VAR statbuf,256
+ VAR wbuf_mt,512
+ VAR titlebuf,1024
+ VAR filepath,2080
+ VAR tmppath,2080
+ VAR dlgpath,2080
+ VAR ringbuf,8192
+ VAR slots,NSLOT*CSIZE
+ VAR gstack,64*GSIZE
+ VAR hist,HISTMAX*24
+ VAR txlist,64*16
+ VAR tlit,65536
+ VAR tdist,65536
+ VAR strtmp,65600
+ VAR conlist,4100*16
+ VAR grp,4100*8
+ VAR grptext,8200
+ VAR edittext,8200
+ VAR chfont,4100*8
+ VAR chcode,4100*4
+ VAR fb_old,8200
+ VAR fb_uni,8200
+ VAR fb_w,4100*8
+ VAR penpts,8200*16
+ VAR penpx,8200*8
+ VAR runlist,65536*8
+ VAR oslist,131072*8
+ VAR runtext,2097152
