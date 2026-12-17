@@ -24,7 +24,17 @@ PROC start,128
  inv AddVectoredExceptionHandler,1,+veh
  inv SetProcessDpiAwarenessContext,~3
  inv CoInitializeEx,0,2
- inv arena_init,+a_doc
+ inv GetModuleHandleW,0
+ mov [rip+hinst],rax
+ inv GetCommandLineW       # setup or removal instead of the viewer?
+ lea rdx,[rbp+_wc]
+ inv CommandLineToArgvW,rax,rdx
+ test rax,rax
+ jz 15f
+ inv setup_main,rax,"dword ptr [rbp+_wc]"
+ test eax,eax
+ jnz 3f
+15: inv arena_init,+a_doc
  inv arena_init,+a_tmp
  mov rdx,DOCRESERVE
  inv VirtualAlloc,0,rdx,0x2000,4
@@ -73,6 +83,7 @@ PROC start,128
  inv CreateWindowExW,0x10,rsi,0,0x02CF0000,~0x7fffffff,~0x7fffffff,1180,860,0,0,rbx,0
  mov rbx,rax
  inv ShowWindow,rbx,1
+ call upd_startup
  # file from the command line
  inv GetCommandLineW
  lea rdx,[rbp+_wc]
@@ -1271,6 +1282,10 @@ PROC command               # ecx = id
  cmp dword ptr [rip+mg_on],0
  je 2f
  mov ebx,64
+2: cmp ebx,70
+ jne 2f
+ call upd_command
+ jmp 9f
 2: lea eax,[rbx-60]
  cmp eax,4
  ja 2f
@@ -1493,7 +1508,12 @@ PROC draw_bar,64           # rcx = dc
 21: cmp edi,61
  jne 22f
  mov r14d,[rip+mg_on]
-22: lea eax,[rdi-40]
+22: cmp edi,70             # lit: a new version is waiting, grey: busy
+ jne 23f
+ mov r14d,[rip+upd_new]
+ cmp dword ptr [rip+upd_busy],0
+ jne 4f
+23: lea eax,[rdi-40]
  cmp eax,[rip+coloridx]
  jne 3f
  mov r14d,1
@@ -2382,6 +2402,7 @@ PROC wndproc,0x120
  MSG 0x113,.Lwp_timer
  MSG WM_RENDERED,.Lwp_rendered
  MSG 0x8002,.Lwp_commit
+ MSG WM_UPDATE,.Lwp_update
  MSG 0x201,.Lwp_ldown
  MSG 0x203,.Lwp_ldown
  MSG 0x202,.Lwp_up
@@ -2419,6 +2440,9 @@ PROC wndproc,0x120
  jmp .Lwp_zero
 .Lwp_rendered:
  call redraw
+ jmp .Lwp_zero
+.Lwp_update:
+ inv upd_result,edi,r12
  jmp .Lwp_zero
 .Lwp_commit:
  inv edit_end,1

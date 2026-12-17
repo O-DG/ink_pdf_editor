@@ -1,7 +1,23 @@
 # INK PDF Viewer
 
 x86-64 어셈블리어로 작성한 초경량 Windows PDF 뷰어 겸 편집기입니다.
-단일 EXE(약 75 KB)이며 C 런타임이나 외부 라이브러리가 필요 없습니다. (Windows 10 1703 이상, x64)
+단일 EXE(약 90 KB)이며 C 런타임이나 외부 라이브러리가 필요 없습니다. (Windows 10 1703 이상, x64)
+
+## 설치
+
+[Releases](https://github.com/O-DG/ink_pdf_viewer/releases/latest)에서 `InkPdfSetup.exe`를 받아 실행합니다.
+현재 사용자에게만 설치되므로 관리자 권한이 필요 없습니다(`%LOCALAPPDATA%\Programs\INK PDF`). 설치 화면에서 다음을 고릅니다.
+
+- **PDF 파일 연결**: INK PDF를 PDF 프로그램으로 등록합니다. 다른 앱이 이미 기본 앱이면, Windows 정책상
+  사용자가 직접 바꿔야 하므로 설치가 끝난 뒤 기본 앱 설정 화면을 열어 줍니다.
+- **바탕화면 바로가기**, **시작 메뉴 바로가기**
+- **새 버전 확인**: 하루에 한 번 GitHub Releases를 확인합니다. 새 버전이 있으면 툴바의 `업데이트` 버튼이 강조됩니다.
+  버튼을 누르면 언제든 직접 확인할 수 있습니다. 받은 파일은 SHA-256으로 검사한 뒤 교체합니다.
+
+선택은 나중에 `설정 > 앱 > 설치된 앱 > INK PDF > 수정`에서 바꿀 수 있고, 같은 곳에서 제거합니다.
+설치 프로그램은 프로그램 자체입니다. 파일 이름에 `setup`이 들어가거나 `/install`로 실행하면 설치 화면을 띄웁니다.
+`inkpdf.exe`를 아무 곳에나 두고 바로 실행해도 됩니다(포터블). 이때는 자동 확인을 하지 않습니다.
+코드 서명이 없어 처음 실행할 때 SmartScreen 확인 창이 뜰 수 있습니다.
 
 ## 기능
 
@@ -46,6 +62,9 @@ LLVM 어셈블러와 함께 설치되는 `lld` 링커를 사용합니다.
 
 테스트(Python + Pillow): `python tools/lint.py`, `python tests/uitest.py`
 
+릴리스: `src/version.s`의 버전을 올리고 `tools\release.ps1 -Target <브랜치>`를 실행하면 빌드 후 GitHub 릴리스에
+`InkPdfSetup.exe`와 `update.txt`를 올립니다(`gh` 로그인 필요). 설치된 프로그램은 이 릴리스를 보고 업데이트합니다.
+
 ## 구조
 
 | 파일 | 내용 |
@@ -58,6 +77,8 @@ LLVM 어셈블러와 함께 설치되는 `lld` 링커를 사용합니다.
 | `src/render.s` | Windows 내장 렌더러(`Windows.Data.Pdf`)를 COM으로 호출하는 작업 스레드와 캐시 |
 | `src/main.s` | 창, 툴바, 입력, 드래그·관성, 파일 처리 |
 | `src/panel.s` | 페이지 패널, 병합 목록 화면 |
+| `src/setup.s` | 설치, 제거, 파일 연결, 바로가기 |
+| `src/update.s` | GitHub Releases 업데이트 확인과 교체 |
 | `src/data.s`, `src/rsrc.s` | 상수·테이블·전역 변수, 아이콘·매니페스트 |
 | `src/shim.rs` | 위 소스를 LLVM 어셈블러에 넘기는 껍데기 |
 

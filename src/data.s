@@ -136,11 +136,6 @@ ligcodes:
 fb_tags: .ascii "cvt fpgmglyfheadhheahmtxlocamaxpprep"
 
 # WinRT / COM ids
-.macro GUID name,a,b,c,d,e,f,g,h,i,j,k
-\name: .long \a
- .short \b,\c
- .byte \d,\e,\f,\g,\h,\i,\j,\k
-.endm
  .p2align 4
 iids_handler:
  GUID IID_IUnknown,0,0,0,0xC0,0,0,0,0,0,0,0x46
@@ -192,6 +187,8 @@ buttons:
  BTN 30,42,0xE71F,"축소"
  BTN 31,42,0xE8A3,"확대"
  BTN 32,42,0xE9A6,"맞춤"
+ BTN 0,11,0,""
+ BTN 70,54,0xE896,"업데이트"
  BTN 0xFFFF,0,0,""
  .p2align 5
 colors: .long 0x1A1A1A,0x2B2BD6,0xC8641E,0x3C8C1E      # black red blue green (BGR)
@@ -429,6 +426,19 @@ pancur: .long -1
  VAR wbuf_mt,512
  VAR titlebuf,1024
  VAR filepath,2080
+ VAR self_path,2080
+ VAR inst_dir,2080
+ VAR inst_exe,2080
+ VAR upd_path,2080
+ VAR regbuf,8192
+ VAR upd_sha,32
+ VAR upd_ver,16
+ VAR upd_busy,4
+ VAR upd_new,4
+ VAR opt_assoc,4
+ VAR opt_desk,4
+ VAR opt_menu,4
+ VAR opt_auto,4
  VAR tmppath,2080
  VAR dlgpath,2080
  VAR ringbuf,8192

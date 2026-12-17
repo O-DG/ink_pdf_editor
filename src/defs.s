@@ -209,3 +209,17 @@ k_\k: .asciz "\k"
 .set MAXPAGES,65536
 .set HISTMAX,2048
 .set DOCRESERVE,0x200000000
+.set UPD_PORT,443
+.set UPD_FLAGS,0x00800000    # WINHTTP_FLAG_SECURE
+.macro GUID name,a,b,c,d,e,f,g,h,i,j,k
+\name: .long \a
+ .short \b,\c
+ .byte \d,\e,\f,\g,\h,\i,\j,\k
+.endm
+# update.s
+.set MAXDL,0x1000000
+.set WM_UPDATE,0x8003      # wParam = one of these, lParam = 1 when the user is waiting
+.set U_NONE,0
+.set U_NEW,1
+.set U_FAIL,2
+.set U_READY,3

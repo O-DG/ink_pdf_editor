@@ -4,6 +4,7 @@
 #![no_main]
 core::arch::global_asm!(
     include_str!("defs.s"),
+    include_str!("version.s"),
     include_str!("pdf.s"),
     include_str!("text.s"),
     include_str!("edit.s"),
@@ -11,6 +12,8 @@ core::arch::global_asm!(
     include_str!("render.s"),
     include_str!("main.s"),
     include_str!("panel.s"),
+    include_str!("setup.s"),
+    include_str!("update.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),
     options(raw)
