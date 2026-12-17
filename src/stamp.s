@@ -5,9 +5,12 @@
 #
 #  The image data in the PDF is a PNG's IDAT: zlib with PNG row filters, which PDF
 #  reads as /FlateDecode with /Predictor 15. WIC's PNG encoder does the deflating.
-#  The picked image is kept as %APPDATA%\INK PDF\stamp.png, the options in HKCU.
+#  Saved stamps: each picture is kept unchanged as %APPDATA%\INK PDF\stamps\<id>.png,
+#  its options (background, tolerance, colour) in HKCU "Stamps", so they can be changed
+#  again later. Earlier versions kept one picture as stamp.png: it joins the list.
 # ============================================================================
 .set ST_MAX,1200           # longest side kept from the file
+.set SL_MAX,24             # saved stamps
 .set ST_VMAX,4096          # longest side drawn on screen
 
 .section .rdata,"dr"
@@ -28,6 +31,8 @@ pngfilter:                 # "PNG 이미지 (*.png)"
  .short 'P','N','G',' ',0xC774,0xBBF8,0xC9C0,' ','(','*','.','p','n','g',')',0,'*','.','p','n','g',0,0
 pngext: .short 'p','n','g',0
 stampname: .short 0x5C,'s','t','a','m','p','.','p','n','g',0
+stampdir: .short 0x5C,'s','t','a','m','p','s',0
+sl_fmt: .short 0x5C,'%','0','8','X','.','p','n','g',0
 appdir: .short 0x5C,'I','N','K',' ','P','D','F',0
 extlist:
  .irp e,png,jpg,jpeg,jpe,jfif,bmp,dib,gif,tif,tiff
@@ -40,6 +45,14 @@ extlist:
  .short 0
 sk_xobj: .asciz "XObject"
  .byte 0
+ .p2align 3
+sl_names: .quad .Lsn0,.Lsn1,.Lsn2,.Lsn3,.Lsn4,.Lsn5   # colour * 2 + background removed
+.Lsn0: .asciz "원래 색\n배경 그대로"
+.Lsn1: .asciz "원래 색\n배경 제거"
+.Lsn2: .asciz "흑백\n배경 그대로"
+.Lsn3: .asciz "흑백\n배경 제거"
+.Lsn4: .asciz "붉은색\n배경 그대로"
+.Lsn5: .asciz "붉은색\n배경 제거"
 # the stamp dialog; texts are set by stamp_proc
 .macro ITEMC id,style,x,y,cx,cy  # a trackbar
  .p2align 2
@@ -51,28 +64,34 @@ sk_xobj: .asciz "XObject"
  .p2align 2
 dlg_stamp:
  .long 0x80C808C0,0
- .short 11,0,0,300,192
+ .short 16,0,0,406,210
  .short 0,0,0
  .short 9
  .short 'M','a','l','g','u','n',' ','G','o','t','h','i','c',0
- ITEM 300,0x82,0x0D,10,10,168,150       # preview, drawn by us
- ITEM 301,0x80,0x10000,188,10,102,15    # open
- ITEM 302,0x80,0x10000,188,29,102,15    # save as PNG
- ITEM 303,0x80,0x10003,188,54,102,12    # remove background
- ITEM 306,0x82,0,198,69,92,10           # "tolerance"
- ITEMC 304,0x10010,192,79,98,15
- ITEM 305,0x80,0x10003,188,100,102,12   # greyscale
- ITEM 307,0x82,0,188,118,102,42         # size and a hint
- ITEM 308,0x82,0,10,163,168,27          # what the preview shows
- ITEM 1,0x80,0x10001,184,168,52,15
- ITEM 2,0x80,0x10000,240,168,52,15
+ ITEM 310,0x82,0,10,8,100,10            # "saved stamps"
+ ITEM 309,0x83,0xA10111,10,19,100,152   # the list: owner-drawn, notifying
+ ITEM 311,0x80,0x10000,10,175,100,15    # delete
+ ITEM 300,0x82,0x0D,118,10,168,150      # preview, drawn by us
+ ITEM 301,0x80,0x10000,294,10,102,15    # open
+ ITEM 302,0x80,0x10000,294,29,102,15    # save as PNG
+ ITEM 303,0x80,0x10003,294,54,102,12    # remove background
+ ITEM 306,0x82,0,304,69,92,10           # "tolerance"
+ ITEMC 304,0x10010,298,79,98,15
+ ITEM 312,0x80,0x30009,294,100,102,11   # colour: original, grey, red
+ ITEM 313,0x80,0x9,294,112,102,11
+ ITEM 314,0x80,0x9,294,124,102,11
+ ITEM 307,0x82,0x20000,294,141,102,40   # size and a hint
+ ITEM 308,0x82,0,118,164,168,40         # what the preview shows
+ ITEM 1,0x80,0x10001,288,190,52,15
+ ITEM 2,0x80,0x10000,344,190,52,15
 
 .data
- .globl st_size,st_tol,st_bg,st_ok,st_w,st_h,st_gray,st_opaque,st_in,st_dirty
+ .globl st_size,st_tol,st_bg,st_ok,st_w,st_h,st_gray,st_opaque,st_in,st_tone,sl_n,sl_cur
  .p2align 3
 st_size: .double 90        # longest side of a clicked stamp, in DIP
 st_tol: .long 40
 st_bg: .long 1
+sl_cur: .long -1           # the saved stamp in use
 
 .bss
  .p2align 4
@@ -93,11 +112,11 @@ st_h: .skip 4
 st_vw: .skip 4
 st_vh: .skip 4
 st_ok: .skip 4
-st_gray: .skip 4
+st_gray: .skip 4            # the PDF image is grey
+st_tone: .skip 4            # colour: 0 as it is, 1 grey, 2 red (seal ink)
 st_opaque: .skip 4
 st_zok: .skip 4
 st_vok: .skip 4
-st_dirty: .skip 4          # the picked image is not yet kept in %APPDATA%
 st_tried: .skip 4
 st_in: .skip 4             # the pointer is in the window (for the preview)
 st_hist: .skip 3*256*4
@@ -110,6 +129,10 @@ st_rmoff: .skip 8
 st_rlen: .skip 8
 st_rhash: .skip 8
 st_path: .skip 2080
+sl_n: .skip 4               # saved stamps, kept as one value: count, then records of
+sl_rec: .skip SL_MAX*16     #  id, background, tolerance, colour
+sl_tb: .skip SL_MAX*8       # their thumbnails (premultiplied DIB), made when drawn
+sl_tbsz: .skip SL_MAX*4     # thumbnail width | height << 16
 .text
 
 # ---- WIC ---------------------------------------------------------------------------
@@ -139,7 +162,26 @@ vfree:                     # rcx = VirtualAlloc block or 0
 2: ret
 
 # img_load: rcx = path -> eax = 1 when st_src holds the picture
-PROC img_load,64
+# img_load: rcx = path -> eax = 1 when it became the stamp (st_src, options applied)
+PROC img_load
+ inv img_read,rcx,ST_MAX
+ test rax,rax
+ jz 9f
+ mov rbx,rax
+ mov esi,edx
+ mov edi,r8d
+ mov rcx,[rip+st_src]
+ call vfree
+ mov [rip+st_src],rbx
+ mov [rip+st_w],esi
+ mov [rip+st_h],edi
+ mov dword ptr [rip+st_ok],1
+ call st_process
+ mov eax,1
+9: LEAVE_
+# img_read: rcx = path, edx = longest side wanted -> rax = BGRA pixels (VirtualAlloc) or 0,
+#           edx = width, r8d = height
+PROC img_read,64
  LOC _dec,0
  LOC _frm,8
  LOC _cv,16
@@ -147,7 +189,9 @@ PROC img_load,64
  LOC _w,32
  LOC _h,36
  LOC _buf,40
+ LOC _max,48
  mov r12,rcx
+ mov [rbp+_max],edx
  xor eax,eax
  mov [rbp+_dec],rax
  mov [rbp+_frm],rax
@@ -181,18 +225,18 @@ PROC img_load,64
  test edi,edi
  jz 8f
  mov r13,[rbp+_cv]
- mov ecx,esi               # too big: Fant scaling down to ST_MAX
+ mov ecx,esi               # too big: Fant scaling down
  cmp ecx,edi
  cmovb ecx,edi
- cmp ecx,ST_MAX
+ cmp ecx,[rbp+_max]
  jbe 4f
  mov eax,esi
- imul eax,eax,ST_MAX
+ imul eax,[rbp+_max]
  xor edx,edx
  div ecx
  mov esi,eax
  mov eax,edi
- imul eax,eax,ST_MAX
+ imul eax,[rbp+_max]
  xor edx,edx
  div ecx
  mov edi,eax
@@ -219,16 +263,8 @@ PROC img_load,64
  com r13,7,0,r8,r14,[rbp+_buf]         # CopyPixels(all)
  test eax,eax
  js 8f
- mov rcx,[rip+st_src]
- call vfree
- mov rax,[rbp+_buf]
- mov [rip+st_src],rax
+ mov r15,[rbp+_buf]
  mov qword ptr [rbp+_buf],0
- mov [rip+st_w],esi
- mov [rip+st_h],edi
- mov dword ptr [rip+st_ok],1
- call st_process
- mov r15d,1
 8: mov rcx,[rbp+_buf]
  call vfree
  mov rcx,[rbp+_sc]
@@ -239,7 +275,9 @@ PROC img_load,64
  call rel
  mov rcx,[rbp+_dec]
  call rel
-9: mov eax,r15d
+9: mov rax,r15
+ mov edx,esi
+ mov r8d,edi
  LEAVE_
 
 # png_enc: rcx = IStream, rdx = pixels (st_w x st_h), r8 = pixel format, r9d = bytes
@@ -570,10 +608,17 @@ PROC st_process,48
  dec ebx
  jnz 10b
 .Lsp_gray:
- cmp dword ptr [rip+st_gray],0
- je 20f
+ xor eax,eax
+ cmp dword ptr [rip+st_tone],1
+ sete al
+ mov [rip+st_gray],eax
+ mov eax,[rip+st_tone]
+ test eax,eax
+ jz 20f
  mov rsi,[rip+st_out]
  mov ecx,[rbp+_n]
+ cmp eax,1
+ jne 16f
 14: movzx eax,byte ptr [rsi]
  imul eax,eax,29
  movzx edx,byte ptr [rsi+1]
@@ -590,6 +635,42 @@ PROC st_process,48
  add rsi,4
  dec ecx
  jnz 14b
+ jmp 20f
+ # red: the darkness, made a little stronger, mixes white with seal ink (210, 30, 45)
+16: movzx eax,byte ptr [rsi]
+ imul eax,eax,29
+ movzx edx,byte ptr [rsi+1]
+ imul edx,edx,150
+ add eax,edx
+ movzx edx,byte ptr [rsi+2]
+ imul edx,edx,77
+ add eax,edx
+ add eax,128
+ shr eax,8
+ mov edx,255
+ sub edx,eax               # darkness
+ lea edx,[rdx+rdx*2]
+ shr edx,1
+ mov eax,255
+ cmp edx,eax
+ cmova edx,eax
+ .irp c,0,1,2
+ .if \c==0
+ imul eax,edx,210          # 255 - ink, per channel (b, g, r)
+ .elseif \c==1
+ imul eax,edx,225
+ .else
+ imul eax,edx,45
+ .endif
+ imul eax,eax,0x8081       # / 255
+ shr eax,23
+ mov r8d,255
+ sub r8d,eax
+ mov [rsi+\c],r8b
+ .endr
+ add rsi,4
+ dec ecx
+ jnz 16b
 20: mov dword ptr [rip+st_opaque],1 # fully transparent pixels become white
  mov rsi,[rip+st_out]
  mov ecx,[rbp+_n]
@@ -845,23 +926,39 @@ PROC st_blend
 9: LEAVE_
 
 # ---- keeping the stamp between sessions ---------------------------------------------
-PROC st_file               # -> st_path = %APPDATA%\INK PDF\stamp.png (folder made)
+PROC st_dir                # -> st_path = %APPDATA%\INK PDF (folder made)
  mov word ptr [rip+st_path],0
  inv SHGetFolderPathW,0,0x1A,0,0,+st_path
  inv lstrcatW,+st_path,+appdir
  inv SHCreateDirectoryExW,0,+st_path,0
+ LEAVE_
+PROC st_file               # -> st_path = ...\stamp.png, the one stamp of earlier versions
+ call st_dir
  inv lstrcatW,+st_path,+stampname
  LEAVE_
-PROC st_restore            # once: the options and the image of the last session
+PROC sl_path               # ecx = id -> st_path = ...\stamps\<id>.png (folder made)
+ mov ebx,ecx
+ call st_dir
+ inv lstrcatW,+st_path,+stampdir
+ inv CreateDirectoryW,+st_path,0
+ inv lstrlenW,+st_path
+ lea rcx,[rip+st_path]
+ lea rcx,[rcx+rax*2]
+ inv wsprintfW,rcx,+sl_fmt,rbx
+ LEAVE_
+PROC st_restore            # once: the options and the stamp of the last session
  cmp dword ptr [rip+st_tried],0
  jne 9f
  mov dword ptr [rip+st_tried],1
  STR rdx,"StampBg"
  inv reg_getd,+k_app,rdx,1
  mov [rip+st_bg],eax
- STR rdx,"StampGray"
+ STR rdx,"StampGray"       # the colour: 0, 1 grey (as before), 2 red
  inv reg_getd,+k_app,rdx,0
- mov [rip+st_gray],eax
+ cmp eax,2
+ jbe 11f
+ xor eax,eax
+11: mov [rip+st_tone],eax
  STR rdx,"StampTol"
  inv reg_getd,+k_app,rdx,40
  cmp eax,120
@@ -874,29 +971,420 @@ PROC st_restore            # once: the options and the image of the last session
  ja 3f
  cvtsi2sd xmm0,eax
  movsd [rip+st_size],xmm0
-3: call st_file
- inv img_load,+st_path
+3: call sl_load
 9: LEAVE_
-PROC st_keep               # store the options, and the image when it is new
+PROC st_keep               # the options a new picture starts with, and the size
  STR rdx,"StampBg"
  inv reg_setd,+k_app,rdx,"dword ptr [rip+st_bg]"
  STR rdx,"StampGray"
- inv reg_setd,+k_app,rdx,"dword ptr [rip+st_gray]"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+st_tone]"
  STR rdx,"StampTol"
  inv reg_setd,+k_app,rdx,"dword ptr [rip+st_tol]"
  cvtsd2si eax,[rip+st_size]
  STR rdx,"StampSize"
  inv reg_setd,+k_app,rdx,rax
- cmp dword ptr [rip+st_dirty],0
- je 9f
- cmp dword ptr [rip+st_ok],0
- je 9f
- call st_file
- inv png_save,+st_path,[rip+st_src]
+ LEAVE_
+
+# ---- saved stamps ----------------------------------------------------------------------
+PROC sl_save               # the list and the one in use, in HKCU
+ STR rcx,"Stamps"
+ inv reg_setb,rcx,+sl_n,4+SL_MAX*16
+ xor ebx,ebx
+ mov eax,[rip+sl_cur]
+ cmp eax,[rip+sl_n]
+ jae 2f
+ shl eax,4
+ lea rcx,[rip+sl_rec]
+ mov ebx,[rcx+rax]
+2: STR rdx,"StampId"
+ inv reg_setd,+k_app,rdx,rbx
+ LEAVE_
+PROC sl_load               # read the list; the stamp in use becomes current
+ STR rcx,"Stamps"
+ inv reg_getb,rcx,+sl_n,4+SL_MAX*16
+ test eax,eax
+ jz 2f
+ cmp dword ptr [rip+sl_n],SL_MAX
+ jbe 3f
+2: mov dword ptr [rip+sl_n],0
+ call st_file              # the stamp of earlier versions joins the list
+ inv img_load,+st_path
  test eax,eax
  jz 9f
- mov dword ptr [rip+st_dirty],0
+ call sl_add
+ jmp 9f
+3: lea rdx,[rip+sl_rec]    # options out of range: the defaults
+ xor ecx,ecx
+4: cmp ecx,[rip+sl_n]
+ jae 5f
+ cmp dword ptr [rdx+4],1
+ jbe 41f
+ mov dword ptr [rdx+4],1
+41: cmp dword ptr [rdx+8],120
+ jbe 42f
+ mov dword ptr [rdx+8],40
+42: cmp dword ptr [rdx+12],2
+ jbe 43f
+ mov dword ptr [rdx+12],0
+43: add rdx,16
+ inc ecx
+ jmp 4b
+5: cmp dword ptr [rip+sl_n],0
+ je 9f
+ STR rdx,"StampId"
+ inv reg_getd,+k_app,rdx,0
+ lea rdx,[rip+sl_rec]
+ xor ecx,ecx
+6: cmp ecx,[rip+sl_n]
+ jae 7f
+ cmp [rdx],eax
+ je 8f
+ add rdx,16
+ inc ecx
+ jmp 6b
+7: xor ecx,ecx
+8: inv sl_pick,rcx
 9: LEAVE_
+# sl_pick: ecx = index -> that saved stamp with its options is the stamp; eax = 1 if loaded
+PROC sl_pick
+ mov ebx,ecx
+ mov [rip+sl_cur],ecx
+ mov esi,ebx
+ shl esi,4
+ lea rax,[rip+sl_rec]
+ add rsi,rax
+ mov eax,[rsi+4]
+ mov [rip+st_bg],eax
+ mov eax,[rsi+8]
+ mov [rip+st_tol],eax
+ mov eax,[rsi+12]
+ mov [rip+st_tone],eax
+ inv sl_path,"dword ptr [rsi]"
+ inv img_load,+st_path
+ mov r12d,eax
+ test eax,eax
+ jnz 2f
+ mov dword ptr [rip+st_ok],0  # the file is gone
+ mov dword ptr [rip+st_zok],0
+ mov dword ptr [rip+st_vok],0
+2: call sl_save
+ mov eax,r12d
+ LEAVE_
+# sl_add: the picture just loaded (st_src) is kept as a new saved stamp, first in the list
+PROC sl_add
+ cmp dword ptr [rip+st_ok],0
+ je 9f
+ xor ebx,ebx               # id: one past the largest
+ xor ecx,ecx
+ lea rdx,[rip+sl_rec]
+2: cmp ecx,[rip+sl_n]
+ jae 3f
+ mov eax,[rdx]
+ cmp eax,ebx
+ cmova ebx,eax
+ add rdx,16
+ inc ecx
+ jmp 2b
+3: inc ebx
+ cmp dword ptr [rip+sl_n],SL_MAX # full: the last goes
+ jb 4f
+ inv sl_drop,SL_MAX-1
+4: lea rdx,[rip+sl_rec]
+ lea r8,[rip+sl_tb]
+ lea r9,[rip+sl_tbsz]
+ mov ecx,[rip+sl_n]
+5: test ecx,ecx
+ jz 6f
+ mov eax,ecx
+ shl eax,4
+ movups xmm0,[rdx+rax-16]
+ movups [rdx+rax],xmm0
+ mov rax,[r8+rcx*8-8]
+ mov [r8+rcx*8],rax
+ mov eax,[r9+rcx*4-4]
+ mov [r9+rcx*4],eax
+ dec ecx
+ jmp 5b
+6: mov [rdx],ebx
+ mov eax,[rip+st_bg]
+ mov [rdx+4],eax
+ mov eax,[rip+st_tol]
+ mov [rdx+8],eax
+ mov eax,[rip+st_tone]
+ mov [rdx+12],eax
+ mov qword ptr [r8],0
+ inc dword ptr [rip+sl_n]
+ mov dword ptr [rip+sl_cur],0
+ inv sl_path,rbx
+ inv png_save,+st_path,[rip+st_src]
+ call sl_save
+9: LEAVE_
+# sl_drop: ecx = index -> that saved stamp is gone, its file too
+PROC sl_drop
+ mov ebx,ecx
+ mov esi,ebx
+ shl esi,4
+ lea rax,[rip+sl_rec]
+ add rsi,rax
+ inv sl_path,"dword ptr [rsi]"
+ inv DeleteFileW,+st_path
+ lea rdi,[rip+sl_tb]
+ mov rcx,[rdi+rbx*8]
+ test rcx,rcx
+ jz 2f
+ call DeleteObject
+2: lea rdx,[rip+sl_rec]
+ lea r9,[rip+sl_tbsz]
+ mov ecx,ebx
+3: lea eax,[rcx+1]
+ cmp eax,[rip+sl_n]
+ jae 4f
+ mov eax,ecx
+ shl eax,4
+ movups xmm0,[rdx+rax+16]
+ movups [rdx+rax],xmm0
+ mov rax,[rdi+rcx*8+8]
+ mov [rdi+rcx*8],rax
+ mov eax,[r9+rcx*4+4]
+ mov [r9+rcx*4],eax
+ inc ecx
+ jmp 3b
+4: mov qword ptr [rdi+rcx*8],0
+ mov eax,ecx
+ shl eax,4
+ xorps xmm0,xmm0
+ movups [rdx+rax],xmm0
+ dec dword ptr [rip+sl_n]
+ mov eax,[rip+sl_cur]
+ test eax,eax
+ js 9f
+ cmp eax,ebx
+ jb 9f
+ ja 5f
+ mov dword ptr [rip+sl_cur],-1
+ jmp 9f
+5: dec dword ptr [rip+sl_cur]
+9: LEAVE_
+PROC sl_del                # the saved stamp in use is deleted; the next one is picked
+ mov ebx,[rip+sl_cur]
+ cmp ebx,[rip+sl_n]
+ jae 9f
+ inv sl_drop,rbx
+ mov ecx,[rip+sl_n]
+ test ecx,ecx
+ jz 2f
+ dec ecx
+ cmp ebx,ecx
+ cmova ebx,ecx
+ inv sl_pick,rbx
+ jmp 9f
+2: mov dword ptr [rip+st_ok],0
+ mov dword ptr [rip+st_zok],0
+ mov dword ptr [rip+st_vok],0
+ call sl_save
+9: LEAVE_
+PROC sl_sync               # the options were changed: the saved stamp keeps them
+ mov ebx,[rip+sl_cur]
+ cmp ebx,[rip+sl_n]
+ jae 9f
+ mov esi,ebx
+ shl esi,4
+ lea rax,[rip+sl_rec]
+ add rsi,rax
+ mov eax,[rip+st_bg]
+ mov [rsi+4],eax
+ mov eax,[rip+st_tol]
+ mov [rsi+8],eax
+ mov eax,[rip+st_tone]
+ mov [rsi+12],eax
+ lea rdi,[rip+sl_tb]       # its thumbnail is made again
+ mov rcx,[rdi+rbx*8]
+ mov qword ptr [rdi+rbx*8],0
+ test rcx,rcx
+ jz 2f
+ call DeleteObject
+2: call sl_save
+9: LEAVE_
+# sl_thumb: ecx = index -> rax = its thumbnail (made the first time), edx = w | h << 16
+#  The stamp's state is set aside while the small picture goes through st_process.
+.set SL_KEEP,0
+.macro SLKEEP op
+ .set SL_KEEP,16
+ .irp v,st_w,st_h,st_bg,st_tol,st_gray,st_tone,st_ok,st_opaque,st_zok,st_vok
+ .ifc \op,save
+ mov eax,[rip+\v]
+ mov [rbp+_sv+SL_KEEP],eax
+ .else
+ mov eax,[rbp+_sv+SL_KEEP]
+ mov [rip+\v],eax
+ .endif
+ .set SL_KEEP,SL_KEEP+4
+ .endr
+.endm
+PROC sl_thumb,0x90
+ LOC _sv,0
+ LOC _bmi,64
+ LOC _bits,112
+ mov ebx,ecx
+ lea rax,[rip+sl_tb]
+ cmp qword ptr [rax+rbx*8],0
+ jne 9f
+ mov rax,[rip+st_src]
+ mov [rbp+_sv],rax
+ mov rax,[rip+st_out]
+ mov [rbp+_sv+8],rax
+ SLKEEP save
+ mov esi,ebx
+ shl esi,4
+ lea rax,[rip+sl_rec]
+ add rsi,rax
+ mov eax,[rsi+4]
+ mov [rip+st_bg],eax
+ mov eax,[rsi+8]
+ mov [rip+st_tol],eax
+ mov eax,[rsi+12]
+ mov [rip+st_tone],eax
+ inv sl_path,"dword ptr [rsi]"
+ SCALE r12d,40
+ inv img_read,+st_path,r12
+ test rax,rax
+ jz 8f
+ mov [rip+st_src],rax
+ mov [rip+st_w],edx
+ mov [rip+st_h],r8d
+ mov qword ptr [rip+st_out],0
+ mov dword ptr [rip+st_ok],1
+ call st_process
+ cmp dword ptr [rip+st_ok],0
+ je 7f
+ lea rdi,[rbp+_bmi]
+ xor eax,eax
+ mov ecx,6
+ rep stosq
+ mov dword ptr [rbp+_bmi],40
+ mov eax,[rip+st_w]
+ mov [rbp+_bmi+4],eax
+ mov eax,[rip+st_h]
+ neg eax                   # top-down
+ mov [rbp+_bmi+8],eax
+ mov dword ptr [rbp+_bmi+12],0x200001
+ inv CreateDIBSection,0,_bmi,0,_bits,0,0
+ test rax,rax
+ jz 7f
+ mov r13,rax
+ mov rsi,[rip+st_out]      # premultiplied for AlphaBlend
+ mov rdi,[rbp+_bits]
+ mov ecx,[rip+st_w]
+ imul ecx,[rip+st_h]
+6: movzx r8d,byte ptr [rsi+3]
+ .irp c,0,1,2
+ movzx eax,byte ptr [rsi+\c]
+ imul eax,r8d
+ imul eax,eax,0x8081
+ shr eax,23
+ mov [rdi+\c],al
+ .endr
+ mov [rdi+3],r8b
+ add rsi,4
+ add rdi,4
+ dec ecx
+ jnz 6b
+ lea rax,[rip+sl_tb]
+ mov [rax+rbx*8],r13
+ mov eax,[rip+st_h]
+ shl eax,16
+ or eax,[rip+st_w]
+ lea rcx,[rip+sl_tbsz]
+ mov [rcx+rbx*4],eax
+7: mov rcx,[rip+st_src]
+ call vfree
+ mov rcx,[rip+st_out]
+ call vfree
+8: mov rax,[rbp+_sv]
+ mov [rip+st_src],rax
+ mov rax,[rbp+_sv+8]
+ mov [rip+st_out],rax
+ SLKEEP load
+9: lea rax,[rip+sl_tbsz]
+ mov edx,[rax+rbx*4]
+ lea rax,[rip+sl_tb]
+ mov rax,[rax+rbx*8]
+ LEAVE_
+PROC sl_fill               # rcx = dialog: the list shows the saved stamps
+ mov rbx,rcx
+ inv SendDlgItemMessageW,rbx,309,0x184,0,0  # LB_RESETCONTENT
+ xor esi,esi
+2: cmp esi,[rip+sl_n]
+ jae 3f
+ inv SendDlgItemMessageW,rbx,309,0x180,0,rsi # LB_ADDSTRING: the index as item data
+ inc esi
+ jmp 2b
+3: movsxd r10,dword ptr [rip+sl_cur]
+ inv SendDlgItemMessageW,rbx,309,0x186,r10,0 # LB_SETCURSEL
+ LEAVE_
+# sl_draw: rcx = DRAWITEMSTRUCT* of the list: thumbnail, colour and background
+PROC sl_draw,64
+ LOC _rc,0
+ LOC _t,16
+ LOC _old,32
+ mov rsi,rcx
+ mov ebx,[rsi+8]           # itemID
+ cmp ebx,[rip+sl_n]
+ jae 9f
+ mov r12,[rsi+32]          # dc
+ movups xmm0,[rsi+40]
+ movups [rbp+_rc],xmm0
+ mov r8d,0xFFFFFF
+ test dword ptr [rsi+16],1 # ODS_SELECTED
+ jz 2f
+ mov r8d,0xF7E3CC
+2: inv fill,r12,_rc,r8
+ inv sl_thumb,rbx
+ test rax,rax
+ jz 5f
+ mov r14,rax
+ movzx r13d,dx             # w
+ shr edx,16
+ mov r15d,edx              # h
+ SCALE eax,26              # centred on a spot 40 wide, 6 in
+ add eax,[rbp+_rc]
+ mov ecx,r13d
+ shr ecx,1
+ sub eax,ecx
+ mov [rbp+_t],eax
+ mov eax,[rbp+_rc+4]
+ add eax,[rbp+_rc+12]
+ sub eax,r15d
+ sar eax,1
+ mov [rbp+_t+4],eax
+ inv CreateCompatibleDC,r12
+ test rax,rax
+ jz 5f
+ mov rdi,rax
+ inv SelectObject,rdi,r14
+ mov [rbp+_old],rax
+ inv AlphaBlend,r12,"dword ptr [rbp+_t]","dword ptr [rbp+_t+4]",r13,r15,rdi,0,0,r13,r15,0x01FF0000
+ inv SelectObject,rdi,[rbp+_old]
+ inv DeleteDC,rdi
+5: SCALE eax,54            # the words beside it
+ add [rbp+_rc],eax
+ SCALE eax,9
+ add [rbp+_rc+4],eax
+ mov esi,ebx
+ shl esi,4
+ lea rax,[rip+sl_rec]
+ mov ecx,[rax+rsi+12]
+ add ecx,ecx
+ add ecx,[rax+rsi+4]
+ lea rax,[rip+sl_names]
+ mov rcx,[rax+rcx*8]
+ call u8w
+ mov rsi,rax
+ inv SetBkMode,r12,1
+ inv SetTextColor,r12,0x303030
+ inv DrawTextW,r12,rsi,~0,_rc,0x800
+9: mov eax,1
+ LEAVE_
 
 # ---- the stamp dialog ----------------------------------------------------------------
 PROC img_dialog,160        # ecx = 0 open / 1 save as PNG, rdx = owner -> eax = 1, dlgpath
@@ -937,18 +1425,28 @@ PROC img_dialog,160        # ecx = 0 open / 1 save as PNG, rdx = owner -> eax = 
 PROC st_ui                 # rcx = dialog: controls follow the state
  mov rbx,rcx
  inv CheckDlgButton,rbx,303,"dword ptr [rip+st_bg]"
- inv CheckDlgButton,rbx,305,"dword ptr [rip+st_gray]"
+ .irp k,0,1,2
+ xor r8d,r8d
+ cmp dword ptr [rip+st_tone],\k
+ sete r8b
+ inv CheckDlgButton,rbx,312+\k,r8
+ .endr
  inv SendDlgItemMessageW,rbx,304,0x405,1,"dword ptr [rip+st_tol]" # TBM_SETPOS
  mov esi,[rip+st_ok]
  ENABLE 1,rsi
  ENABLE 302,rsi
+ ENABLE 303,rsi
+ ENABLE 312,rsi
+ ENABLE 313,rsi
+ ENABLE 314,rsi
+ ENABLE 311,rsi
  mov eax,[rip+st_bg]
  and esi,eax
  ENABLE 304,rsi
  ENABLE 306,rsi
  cmp dword ptr [rip+st_ok],0
  jne 2f
- STR rcx,"PNG, JPG, BMP, GIF, TIFF 이미지를 불러오세요.\n\n도장이나 서명을 흰 종이에 찍어 스캔하거나 촬영한 그림이면 됩니다."
+ STR rcx,"PNG, JPG, BMP, GIF, TIFF 이미지를 불러오세요.\n\n흰 종이에 찍은 도장이나 서명을 스캔하거나 촬영한 그림이면 됩니다."
  call u8w
  inv SetDlgItemTextW,rbx,307,rax
  STR rcx,""
@@ -959,10 +1457,12 @@ PROC st_ui                 # rcx = dialog: controls follow the state
  call u8w
  inv wsprintfW,+statbuf,rax,"dword ptr [rip+st_w]","dword ptr [rip+st_h]"
  inv SetDlgItemTextW,rbx,307,+statbuf
- STR rcx,"바둑판 무늬가 보이는 곳은 투명하게 찍힙니다. 도장 모드에서 도장 단추를 한 번 더 누르면 이 창이 다시 열립니다."
+ STR rcx,"바둑판 무늬가 보이는 곳은 투명하게 찍힙니다. 불러온 그림은 원본 그대로 목록에 저장되고, 고른 설정은 언제든 다시 바꿀 수 있습니다. 도장 모드에서 도장 단추를 한 번 더 누르면 이 창이 열립니다."
  call u8w
  inv SetDlgItemTextW,rbx,308,rax
 3: inv GetDlgItem,rbx,300
+ inv InvalidateRect,rax,0,0
+ inv GetDlgItem,rbx,309
  inv InvalidateRect,rax,0,0
  LEAVE_
 
@@ -1054,8 +1554,14 @@ PROC stamp_proc            # dialog procedure
  je .Lsd_tol
  cmp esi,0x2B              # WM_DRAWITEM
  je .Lsd_draw
+ cmp esi,0x2C              # WM_MEASUREITEM: the list's rows
+ je .Lsd_meas
  xor eax,eax
  LEAVE_
+.Lsd_meas:
+ SCALE eax,48
+ mov [r12+16],eax
+ jmp 8f
 .Lsd_init:
  STR rcx,"도장"
  call u8w
@@ -1064,12 +1570,19 @@ PROC stamp_proc            # dialog procedure
  DTEXT 302,"PNG로 저장(&S)..."
  DTEXT 303,"배경 제거 - 누끼(&B)"
  DTEXT 306,"배경으로 볼 범위(&T)"
- DTEXT 305,"흑백으로(&G)"
+ DTEXT 312,"원래 색(&N)"
+ DTEXT 313,"흑백(&G)"
+ DTEXT 314,"붉은색 - 인주(&R)"
+ DTEXT 310,"저장한 도장(&L)"
+ DTEXT 311,"목록에서 삭제(&D)"
  DTEXT 1,"도장 찍기"
  DTEXT 2,"닫기"
  inv SendDlgItemMessageW,rbx,304,0x406,1,0x780005 # TBM_SETRANGE 5..120
+ inv sl_fill,rbx
  inv st_ui,rbx
  cmp dword ptr [rip+st_ok],0
+ jne 8f
+ cmp dword ptr [rip+sl_n],0
  jne 8f
  inv PostMessageW,rbx,0x111,301,0 # nothing yet: ask for a picture straight away
  jmp 8f
@@ -1089,7 +1602,8 @@ PROC stamp_proc            # dialog procedure
  inv u8w,+appname
  inv MessageBoxW,rbx,rsi,rax,0x30
  jmp 8f
-2: mov dword ptr [rip+st_dirty],1
+2: call sl_add
+ inv sl_fill,rbx
  inv st_ui,rbx
  jmp 8f
 3: cmp eax,302
@@ -1111,11 +1625,41 @@ PROC stamp_proc            # dialog procedure
  inv IsDlgButtonChecked,rbx,303
  mov [rip+st_bg],eax
  jmp 7f
-5: cmp eax,305
- jne 6f
- inv IsDlgButtonChecked,rbx,305
- mov [rip+st_gray],eax
+5: lea ecx,[rax-312]        # the colour
+ cmp ecx,2
+ ja 51f
+ cmp ecx,[rip+st_tone]
+ je 8f
+ mov [rip+st_tone],ecx
  jmp 7f
+51: cmp eax,309
+ jne 52f
+ shr edi,16
+ cmp edi,1                 # LBN_SELCHANGE
+ jne 8f
+ inv SendDlgItemMessageW,rbx,309,0x188,0,0 # LB_GETCURSEL
+ cmp eax,[rip+sl_n]
+ jae 8f
+ cmp eax,[rip+sl_cur]
+ je 8f
+ inv sl_pick,rax
+ inv st_ui,rbx
+ jmp 8f
+52: cmp eax,311
+ jne 6f
+ cmp dword ptr [rip+sl_cur],0
+ jl 8f
+ STR rcx,"이 도장을 저장 목록에서 지울까요?"
+ call u8w
+ mov rsi,rax
+ inv u8w,+appname
+ inv MessageBoxW,rbx,rsi,rax,0x124
+ cmp eax,6
+ jne 8f
+ call sl_del
+ inv sl_fill,rbx
+ inv st_ui,rbx
+ jmp 8f
 6: cmp eax,1
  jne 65f
  cmp dword ptr [rip+st_ok],0
@@ -1132,10 +1676,15 @@ PROC stamp_proc            # dialog procedure
  je 8f
  mov [rip+st_tol],eax
 7: call st_process
+ call sl_sync
  inv st_ui,rbx
  jmp 8f
 .Lsd_draw:
- inv st_preview,r12
+ cmp dword ptr [r12+4],309
+ jne 81f
+ inv sl_draw,r12
+ jmp 8f
+81: inv st_preview,r12
 8: mov eax,1
  LEAVE_
 
@@ -1158,7 +1707,12 @@ PROC stamp_dialog          # the dialog; "stamp" there switches to stamp mode
  inv DialogBoxIndirectParamW,[rip+hinst],+dlg_stamp,[rip+hwnd],+stamp_proc,0
  mov ebx,eax
  call st_keep
- cmp ebx,1
+ cmp dword ptr [rip+st_ok],0
+ jne 2f
+ cmp dword ptr [rip+mode],M_STAMP # the stamp was deleted
+ jne 2f
+ mov dword ptr [rip+mode],M_HAND
+2: cmp ebx,1
  jne 9f
  cmp dword ptr [rip+st_ok],0
  je 9f
@@ -1196,7 +1750,7 @@ PROC stamp_file
  STR rcx,"이 이미지를 열 수 없습니다."
  call message
  jmp 9f
-7: mov dword ptr [rip+st_dirty],1
+7: call sl_add
  call stamp_dialog
 9: mov eax,1
  LEAVE_

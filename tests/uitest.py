@@ -322,18 +322,27 @@ def test_tabs():
     a.cmd(36,1);ok(peek(a,'npages')==0,'closing the last tab empties the window');a.kill()
 
 def test_stamp():
-    """Leaves the stamp kept in %APPDATA% and HKCU as it found them"""
-    print('--- stamp');import winreg;from PIL import ImageDraw
-    app=os.path.expandvars(r'%APPDATA%\INK PDF');kept=os.path.join(app,'stamp.png');names=('StampBg','StampGray','StampTol','StampSize')
+    """Leaves the stamps kept in %APPDATA% and HKCU as it found them"""
+    print('--- stamp');import winreg,hashlib;from PIL import ImageDraw
+    app=os.path.expandvars(r'%APPDATA%\INK PDF');kept=os.path.join(app,'stamp.png');lib=os.path.join(app,'stamps')
+    names=('StampBg','StampGray','StampTol','StampSize','Stamps','StampId')
     old=open(kept,'rb').read() if os.path.exists(kept) else None;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF');regs={}
+    oldlib=os.path.join(tmp,'stamps.bak')
+    if os.path.isdir(lib): shutil.copytree(lib,oldlib)
     for n in names:
-        try: regs[n]=winreg.QueryValueEx(key,n)[0]
+        try: regs[n]=winreg.QueryValueEx(key,n)
         except OSError: pass
+    def files(): return sorted(os.listdir(lib)) if os.path.isdir(lib) else []
+    def rec(i):
+        v=winreg.QueryValueEx(key,'Stamps')[0];return struct.unpack_from('<4I',v,4+16*i)
     try:
         if old is not None: os.remove(kept)
+        if os.path.isdir(lib): shutil.rmtree(lib)
         for n in regs: winreg.DeleteValue(key,n)
         im=Image.new('RGB',(300,300),(247,244,238));d=ImageDraw.Draw(im);d.ellipse((20,20,280,280),outline=(200,30,40),width=18);d.rectangle((110,110,190,190),fill=(200,30,40))
         im.save(P('seal.jpg'),quality=92)
+        im=Image.new('RGB',(200,120),(255,255,255));d=ImageDraw.Draw(im);d.rectangle((20,20,180,100),fill=(20,20,20))
+        im.save(P('sign.png'))
         a=App(P('a.pdf'));a.cmd(32);drop(a,['seal.jpg'],600,400)
         def dlg():
             for _ in range(40):
@@ -345,27 +354,51 @@ def test_stamp():
                 u.EnumWindows(C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)(cb),0)
                 if r: return W.HWND(r[0])
                 time.sleep(.1)
+        def px():                 # the first opaque pixel of st_out, as r, g, b
+            n=peek(a,'st_w')*peek(a,'st_h');b=C.create_string_buffer(n*4);hp=C.c_void_p(int(a.p._handle))
+            C.windll.kernel32.ReadProcessMemory(hp,C.c_void_p(peek(a,'st_out','<Q')),b,n*4,None)
+            for i in range(0,n*4,4):
+                if b.raw[i+3]==255: return b.raw[i+2],b.raw[i+1],b.raw[i]
         h=dlg();ok(h and peek(a,'st_ok')==1 and peek(a,'st_w')==300,'a dropped picture opens the stamp dialog')
         ok(peek(a,'st_bg')==1 and peek(a,'st_opaque')==0,'background removed: transparent')
+        f=files();ok(len(f)==1 and peek(a,'sl_n')==1 and peek(a,'sl_cur')==0,'the picture is saved in the list');orig=hashlib.sha1(open(os.path.join(lib,f[0]),'rb').read()).digest()
         btn=lambda i:W.HWND(u.GetDlgItem(h,i))
-        u.SendMessageW(btn(305),0xF5,0,0);ok(peek(a,'st_gray')==1,'greyscale')
-        u.SendMessageW(btn(305),0xF5,0,0);u.PostMessageW(btn(1),0xF5,0,0);time.sleep(1);a.alive()
-        ok(peek(a,'mode')==14 and dlg() is None,'stamp mode');ok(os.path.exists(kept),'the picture is kept')
+        u.SendMessageW(btn(313),0xF5,0,0);ok(peek(a,'st_gray')==1 and peek(a,'st_tone')==1 and rec(0)[3]==1,'greyscale, kept with the saved stamp')
+        r,g_,b=px();ok(r==g_==b,'grey pixels')
+        u.SendMessageW(btn(314),0xF5,0,0);r,g_,b=px();ok(peek(a,'st_gray')==0 and rec(0)[3]==2 and r>180 and g_<90 and b<100,'red: seal ink (%d,%d,%d)'%(r,g_,b))
+        u.SendMessageW(btn(312),0xF5,0,0);r,g_,b=px();ok(rec(0)[3]==0 and r>150 and g_<90,'back to the colours of the picture (%d,%d,%d)'%(r,g_,b))
+        ok(hashlib.sha1(open(os.path.join(lib,f[0]),'rb').read()).digest()==orig,'the saved original is unchanged')
+        u.PostMessageW(btn(1),0xF5,0,0);time.sleep(1);a.alive()
+        ok(peek(a,'mode')==14 and dlg() is None,'stamp mode')
         x=(peek(a,'viewx')+peek(a,'clientw'))//2;y=peek(a,'clienth')//2
         n0=peek(a,'doclen','<Q');a.click(x,y,1.5);n1=peek(a,'doclen','<Q');a.drag([(x+40,y+60),(x+90,y+110),(x+140,y+160)]);time.sleep(1.2);n2=peek(a,'doclen','<Q')
         ok(peek(a,'hist_i')==2 and n1>n0 and 0<n2-n1<2000,'click and drag stamp; the image is shared (%d, %d bytes)'%(n1-n0,n2-n1))
         f=save(a,'stamp.pdf');check_pdf.load(f);b=open(f,'rb').read()
         ok(b.count(b'/Subtype /Image')==2 and b'/SMask' in b and b.count(b' Do\nQ')==2,'one image with a soft mask, drawn twice')
-        a.cmd(20,1);a.cmd(20,1);ok(peek(a,'doclen','<Q')==n0,'undo removes them');a.kill()
-        a=App(P('a.pdf'));a.cmd(14,1);ok(peek(a,'mode')==14 and peek(a,'st_ok')==1,'next start: the kept stamp, straight to stamp mode');a.kill()
+        a.cmd(20,1);a.cmd(20,1);ok(peek(a,'doclen','<Q')==n0,'undo removes them')
+        drop(a,['sign.png'],600,400);h=dlg();ok(h and peek(a,'sl_n')==2 and peek(a,'sl_cur')==0 and peek(a,'st_w')==200 and len(files())==2,'a second picture comes first in the list')
+        lb=W.HWND(u.GetDlgItem(h,309));ok(u.SendMessageW(lb,0x18B,0,0)==2,'the list shows both')
+        u.SendMessageW(lb,0x186,1,0);u.SendMessageW(h,0x111,(1<<16)|309,lb);ok(peek(a,'sl_cur')==1 and peek(a,'st_w')==300 and peek(a,'st_tone')==0,'picking the first one again')
+        btn=lambda i:W.HWND(u.GetDlgItem(h,i));u.SendMessageW(btn(313),0xF5,0,0);ok(rec(1)[3]==1 and rec(0)[3]==0,'its colour changes alone')
+        a.shot(P('dlg.png'));u.PostMessageW(btn(1),0xF5,0,0);time.sleep(1);a.kill()
+        a=App(P('a.pdf'));a.cmd(14,1);ok(peek(a,'mode')==14 and peek(a,'st_ok')==1 and peek(a,'sl_cur')==1 and peek(a,'st_gray')==1 and peek(a,'st_w')==300,'next start: the stamp last used, grey, straight to stamp mode')
+        a.cmd(14);h=dlg();u.PostMessageW(W.HWND(u.GetDlgItem(h,311)),0xF5,0,0);time.sleep(.8)
+        m=[w for w,t in a.dialog() if '지울까요' in t];ok(m,'delete asks first')
+        if m: u.PostMessageW(W.HWND(m[0]),0x111,6,0);time.sleep(.8)
+        ok(peek(a,'sl_n')==1 and peek(a,'sl_cur')==0 and peek(a,'st_w')==200 and len(files())==1,'deleted: its file too, the other one is picked')
+        u.PostMessageW(W.HWND(u.GetDlgItem(h,2)),0xF5,0,0);time.sleep(.5);a.kill()
+        shutil.rmtree(lib);winreg.DeleteValue(key,'Stamps');Image.open(P('sign.png')).save(kept)
+        a=App(P('a.pdf'));a.cmd(14,1);ok(peek(a,'sl_n')==1 and peek(a,'st_w')==200 and len(files())==1,'the stamp of an earlier version joins the list');a.kill()
     finally:
         if os.path.exists(kept): os.remove(kept)
+        if os.path.isdir(lib): shutil.rmtree(lib)
         if old is not None: open(kept,'wb').write(old)
-        elif os.path.isdir(app) and not os.listdir(app): os.rmdir(app)
+        if os.path.isdir(oldlib): shutil.copytree(oldlib,lib)
+        if old is None and not os.path.isdir(lib) and os.path.isdir(app) and not os.listdir(app): os.rmdir(app)
         for n in names:
             try: winreg.DeleteValue(key,n)
             except OSError: pass
-        for n,v in regs.items(): winreg.SetValueEx(key,n,0,winreg.REG_DWORD,v)
+        for n,(v,t) in regs.items(): winreg.SetValueEx(key,n,0,t,v)
 
 import winreg                     # drawing keeps the colours in HKCU: put them back afterwards
 _ck=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF');_cn=('PenColors','HiColors','RecentColors','CustomColors');_cv={}
