@@ -40,6 +40,10 @@ clead: .double 1.35
 zmin: .double 0.1
 zmax: .double 16
 zopen: .double 1
+c_ovcell: .double 150
+c_slant: .double 0.2126   # tan 12 degrees
+c012: .double 0.12
+c_ul: .double 0.065
 pow10:
  .double 1e0,1e1,1e2,1e3,1e4,1e5,1e6,1e7,1e8,1e9,1e10,1e11,1e12,1e13,1e14,1e15,1e16,1e17,1e18
 hexdig: .ascii "0123456789ABCDEF"
@@ -167,6 +171,7 @@ buttons:
  BTN 61,46,0xE8C8,"병합"
  BTN 0,11,0,""
  BTN 60,46,0xE8A0,"페이지"
+ BTN 35,54,0xF0E2,"전체보기"
  BTN 0,11,0,""
  BTN 10,46,0xE7C2,"이동"
  BTN 11,46,0xE8D2,"텍스트"
@@ -181,6 +186,9 @@ buttons:
  BTN 44,28,0xE738,""
  BTN 45,36,0,""
  BTN 46,28,0xE710,""
+ BTN 47,28,0xE8DD,"굵게"
+ BTN 48,28,0xE8DB,"기울임"
+ BTN 49,28,0xE8DC,"밑줄"
  BTN 0,11,0,""
  BTN 20,54,0xE7A7,"실행취소"
  BTN 21,54,0xE7A6,"다시실행"
@@ -192,13 +200,11 @@ buttons:
  BTN 70,54,0xE896,"업데이트"
  BTN 0xFFFF,0,0,""
  .p2align 5
-colors: .long 0x1A1A1A,0x2B2BD6,0xC8641E,0x3C8C1E      # black red blue green (BGR)
-hcolors: .long 0x5CF0FF,0xC8BEFF,0xFFE6B4,0xB4F5C8     # yellow pink sky mint
 keymap:                    # key | 0x100 ctrl | 0x200 shift, command
  .short 0x14F,1, 0x153,2, 0x353,3, 0x15A,20, 0x159,21, 0x35A,21
  .short 0x6B,31, 0xBB,31, 0x16B,31, 0x1BB,31, 0x6D,30, 0xBD,30, 0x16D,30, 0x1BD,30
  .short 0x30,32, 0x130,32, 0x60,32, 0x31,34, 0x131,34, 0x32,33, 0x132,33
- .short 0x56,10, 0x54,11, 0x50,12, 0x48,13, 0x53,14, 0x1B,9, 0x0D,63, 0x14D,61, 0x73,60
+ .short 0x56,10, 0x54,11, 0x50,12, 0x48,13, 0x53,14, 0x47,35, 0x157,36, 0x109,37, 0x309,38, 0x142,47, 0x149,48, 0x155,49, 0x1B,9, 0x0D,63, 0x14D,61, 0x73,60
  .short 0x21,50, 0x22,51, 0x24,52, 0x23,53, 0x26,54, 0x28,55, 0x25,56, 0x27,57, 0,0
  .p2align 1
 dlgfilter:
@@ -209,6 +215,9 @@ emptystr: .short 0
 .data
  .p2align 3
 zoom: .double 1
+ .globl colors
+colors: .long 0x1A1A1A,0x2B2BD6,0xC8641E,0x3C8C1E      # black red blue green (BGR); the palette changes them
+hcolors: .long 0x5CF0FF,0xC8BEFF,0xFFE6B4,0xB4F5C8     # yellow pink sky mint
 scale: .double 1
 dpi: .long 96
 mode: .long M_HAND
@@ -312,6 +321,18 @@ pancur: .long -1
  VAR pgw
  VAR pgh
  VAR pgy
+ VAR pgx
+ VAR ov_zoom               # overview: zoom of the reading view
+ VAR ov_on,4
+ VAR tbh,4                  # toolbar height; barh adds the tab strip
+ VAR tx_bold,4              # style of new text
+ VAR tx_italic,4
+ VAR tx_under,4
+ VAR ed_fh,4
+ VAR tx_m,48
+ VAR ov_page,4
+ VAR ov_px,4
+ VAR ov_py,4
  VAR pk_u
  VAR pk_v
  VAR uc_x

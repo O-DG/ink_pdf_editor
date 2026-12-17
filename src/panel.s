@@ -813,10 +813,7 @@ PROC on_drop,32
  inv stamp_file,+dlgpath   # a picture becomes the stamp
  test eax,eax
  jnz 9f
- call confirm_discard
- test eax,eax
- jz 9f
- inv open_path,+dlgpath
+ inv tab_open,+dlgpath     # a PDF: in a tab of its own
  jmp 9f
 25: call merge_open
 3: xor ebx,ebx

@@ -13,6 +13,7 @@ for f in('CreateCompatibleDC','CreateCompatibleBitmap','SelectObject'): getattr(
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT=os.environ.get('INKPDF_OUT') or os.path.join(ROOT,'build')   # folder given to build.ps1 -OutDir
 EXE=os.path.join(OUT,'inkpdf.exe')
+os.environ['INKPDF_NO_HANDOFF']='1'   # each test start gets a window of its own
 class App:
     def __init__(s,pdf=None):
         s.p=subprocess.Popen([EXE]+([pdf] if pdf else [])); s.h=None
@@ -28,6 +29,7 @@ class App:
             T=C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p);u.EnumWindows(T(cb),0)
             if r: s.h=W.HWND(r[0]);break
         time.sleep(1.2); s.dpi=u.GetDpiForWindow(s.h)
+        r=W.RECT();u.GetClientRect(s.h,C.byref(r));s.dx=(r.right-1164)//2   # page positions below are for a 1164 wide client
     def alive(s): assert s.p.poll() is None,'crashed %x'%(s.p.returncode&0xffffffff)
     def post(s,m,w=0,l=0,t=.05): u.PostMessageW(s.h,m,C.c_size_t(w),C.c_ssize_t(l));time.sleep(t);s.alive()
     def xy(s,x,y): return (int(y)&0xffff)<<16|(int(x)&0xffff)
@@ -109,8 +111,8 @@ def test_pan():
     a.kill()
 
 def edit(a,x,y,new,old=None):
-    a.post(0x200,0,a.xy(x,y),.2);a.click(x,y)
-    ok(a.edit() is not None,'editor opens at %d,%d'%(x,y));got=a.gettext()
+    x+=a.dx;a.post(0x200,0,a.xy(x,y),.2);a.click(x,y)
+    ok(a.edit() is not None,'editor opens at %d,%d'%(x-a.dx,y));got=a.gettext()
     if old is not None: ok(got==old,'shows %r'%got)
     n=peek(a,'doclen','<Q');a.settext(new);a.enter()
     ok(peek(a,'doclen','<Q')>n and not a.dialog(),'commit %r'%new)
@@ -125,8 +127,8 @@ def test_edit(name):
     edit(a,350,422,'Form 수정됨','Inside a form object')
     edit(a,330,281,'','tail stays here')
     edit(a,600,600,'첫 줄\r\nsecond line','')
-    a.cmd(12);a.drag([(300,560),(340,520),(380,600)]);a.cmd(13);a.drag([(265,130),(400,150),(515,170)])
-    im1=a.shot();n1=peek(a,'doclen','<Q');box=(174,60,990,800);same=lambda p,q:ImageChops.difference(p.crop(box),q.crop(box)).getbbox() is None
+    X=a.dx;a.cmd(12);a.drag([(300+X,560),(340+X,520),(380+X,600)]);a.cmd(13);a.drag([(265+X,130),(400+X,150),(515+X,170)])
+    im1=a.shot();n1=peek(a,'doclen','<Q');box=(174+X,60,990+X,800);same=lambda p,q:ImageChops.difference(p.crop(box),q.crop(box)).getbbox() is None
     ok(peek(a,'hist_i')==10,'ten revisions')
     for _ in range(10): a.cmd(20,.2)
     ok(peek(a,'doclen','<Q')==n0 and same(a.shot(),im0),'undo everything restores the original')
@@ -137,7 +139,7 @@ def test_edit(name):
     src=open(P(name),'rb').read();out=open(f,'rb').read()
     ok(out.startswith(src),'original bytes untouched (incremental update)')
     check_pdf.load(f);check_pdf.fonts(f);ok(True,'strict xref check')
-    a=App(f);a.cmd(60);a.cmd(11);a.click(350,150);ok(a.gettext()=='다시 한글 편집','reopened file shows the edit');a.kill()
+    a=App(f);a.cmd(60);a.cmd(11);a.click(350+a.dx,150);ok(a.gettext()=='다시 한글 편집','reopened file shows the edit');a.kill()
 
 k32=C.windll.kernel32;k32.GlobalAlloc.restype=C.c_void_p;k32.GlobalLock.restype=C.c_void_p
 def drop(a,names,x,y):
@@ -233,6 +235,86 @@ def test_bar():
     resize(a,int(1400*sc));ok(peek(a,'tb_compact')==0 and peek(a,'tb_scroll')==0,'wide again: full bar, no slide')
     a.kill()
 
+def wins(a,cls='#32770',title=None):
+    r=[]
+    def cb(h,l):
+        p=W.DWORD();u.GetWindowThreadProcessId(W.HWND(h),C.byref(p))
+        c=C.create_unicode_buffer(64);u.GetClassNameW(W.HWND(h),c,64);t=C.create_unicode_buffer(200);u.GetWindowTextW(W.HWND(h),t,200)
+        if p.value==a.p.pid and c.value==cls and u.IsWindowVisible(W.HWND(h)) and title in(None,t.value): r.append(W.HWND(h))
+        return 1
+    u.EnumWindows(C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)(cb),0);return r
+def wait_win(a,title,t=6):
+    for _ in range(int(t*10)):
+        w=wins(a,title=title)
+        if w: return w[0]
+        time.sleep(.1)
+
+def test_overview():
+    print('--- overview');a=App(P('many.pdf'));a.cmd(51);a.cmd(51);z=peek(a,'zoom','<d')
+    a.cmd(35,1.5);ok(peek(a,'ov_on')==1 and peek(a,'zoom','<d')<z and peek(a,'vis1')-peek(a,'vis0')>8,'every page as a grid')
+    a.click(peek(a,'viewx')+int(80*a.dpi/96),peek(a,'barh')+int(60*a.dpi/96),1.2)
+    ok(peek(a,'ov_on')==0 and peek(a,'zoom','<d')==z and peek(a,'curpage')==0,'a tap opens that page at the zoom before')
+    a.post(0x100,0x47,0,1);ok(peek(a,'ov_on')==1,'G shows it');a.post(0x100,27,0,1);ok(peek(a,'ov_on')==0,'Esc leaves it');a.kill()
+
+def test_palette():
+    """Leaves the colours kept in HKCU as it found them"""
+    print('--- palette and text styles');import winreg
+    key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF');names=('PenColors','HiColors','RecentColors','CustomColors');regs={}
+    for n in names:
+        try: regs[n]=winreg.QueryValueEx(key,n)[0]
+        except OSError: pass
+    def col(name,i):
+        m=(C.c_void_p*4)();n=W.DWORD();h=C.c_void_p(int(a.p._handle));C.windll.psapi.EnumProcessModulesEx(h,m,32,C.byref(n),3)
+        b=C.create_string_buffer(4);k32.ReadProcessMemory(h,C.c_void_p(m[0]+SYM[name]+i*4),b,4,None);return struct.unpack('<I',b.raw)[0]
+    try:
+        for n in regs: winreg.DeleteValue(key,n)
+        a=App(P('a.pdf'));a.cmd(60);a.cmd(12);a.cmd(41);u.PostMessageW(a.h,0x111,41,0);d=wait_win(a,'색 고르기');ok(d,'the selected swatch again: the palette')
+        sw=W.HWND(u.GetDlgItem(d,400));r=W.RECT();u.GetClientRect(sw,C.byref(r));s=a.dpi/96;c=(r.right-16*s)//10
+        u.PostMessageW(sw,0x202,0,int(8*s+22*s+c/2)<<16|int(8*s+7*c+c/2));time.sleep(.6)
+        ok(col('colors',1)==0x00D7FF and not wins(a),'a preset replaces the swatch')
+        X=a.dx;a.drag([(400+X,500),(450+X,520),(500+X,560)]);ok(col('cl_recent',0)==0x00D7FF,'used colours come first in the list')
+        u.PostMessageW(a.h,0x111,41,0);d=wait_win(a,'색 고르기');u.PostMessageW(W.HWND(u.GetDlgItem(d,401)),0xF5,0,0)
+        ok(wait_win(a,'색'),'other colour: the Windows colour picker');u.PostMessageW(wait_win(a,'색'),0x111,2,0);time.sleep(.5);u.PostMessageW(d,0x111,2,0);time.sleep(.5)
+        a.kill();a=App(P('a.pdf'));ok(col('colors',1)==0x00D7FF and col('cl_recent',0)==0x00D7FF,'kept for the next start')
+        a.cmd(11);a.click(600+a.dx,600,.8);ok(a.edit() is not None,'editor for new text')
+        bx=None;B=[(int(i),int(w),l) for i,w,l in re.findall(r'BTN (\d+),(\d+),\w+,"([^"]*)"',open(os.path.join(ROOT,'src','data.s'),encoding='utf-8').read())];x=6*s
+        for i,w,l in B:
+            if peek(a,'tb_compact'): w=7 if i==0 else 34 if l else w-4
+            if i==47: bx=int(x+w*s/2)
+            x+=w*s
+        a.click(bx,peek(a,'tbh')//2);ok(a.edit() is not None and peek(a,'tx_bold')==1,'bold button: the editor stays open')
+        a.cmd(48);a.cmd(49);ok(a.edit() is not None and peek(a,'tx_italic')==1 and peek(a,'tx_under')==1,'italic, underline')
+        a.settext('Styled 스타일\r\n둘째');n=peek(a,'doclen','<Q');a.enter(1.2);f=save(a,'tx.pdf');b=open(f,'rb').read()
+        ok(peek(a,'doclen','<Q')>n and b' 0.2126 1 ' in b and b.count(b' l S\n')==2,'slanted text with a rule under each line')
+        check_pdf.load(f);check_pdf.fonts(f);a.cmd(47);a.cmd(48);a.cmd(49);a.kill()
+    finally:
+        for n in names:
+            try: winreg.DeleteValue(key,n)
+            except OSError: pass
+        for n,v in regs.items(): winreg.SetValueEx(key,n,0,winreg.REG_BINARY,v)
+
+class CDS(C.Structure): _fields_=[('d',C.c_size_t),('n',W.DWORD),('p',C.c_void_p)]
+def hand(a,path):
+    b=C.create_unicode_buffer(path);c=CDS(0x494E4B,(len(path)+1)*2,C.cast(b,C.c_void_p));u.SendMessageW(a.h,0x4A,0,C.byref(c));time.sleep(1.2)
+def test_tabs():
+    print('--- tabs');a=App(P('a.pdf'));bh=peek(a,'barh');L=lambda:peek(a,'doclen','<Q');sz=lambda n:os.path.getsize(P(n))
+    hand(a,P('ax.pdf'));ok(peek(a,'tab_n')==2 and peek(a,'tab_cur')==1 and peek(a,'barh')>bh and L()==sz('ax.pdf'),'a second file opens in a new tab')
+    a.cmd(12);a.drag([(400+a.dx,400),(450+a.dx,430),(500+a.dx,470)]);n=L()
+    a.cmd(37,1);ok(peek(a,'tab_cur')==0 and L()==sz('a.pdf') and peek(a,'hist_i')==0,'Ctrl+Tab: the other document, untouched')
+    a.cmd(38,1);ok(L()==n and peek(a,'hist_i')==1,'back: the edit is there');a.cmd(20,1);ok(L()==sz('ax.pdf'),'and undo works');a.cmd(21,1)
+    e=dict(os.environ);e.pop('INKPDF_NO_HANDOFF');p=subprocess.Popen([EXE,P('many.pdf')],env=e);r=p.wait(10);time.sleep(1.5)
+    ok(r==0 and peek(a,'tab_n')==3 and peek(a,'npages')==40,'starting the program again hands the file over')
+    s=a.dpi/96;y=(peek(a,'tbh')+peek(a,'barh'))//2;a.click(int(40*s),y,1);ok(peek(a,'tab_cur')==0,'a click on a tab switches')
+    w=min(int((peek(a,'clientw')-44*s)/3),int(220*s));a.click(int(6*s)+3*w-int(16*s),y,1)
+    ok(peek(a,'tab_n')==2 and peek(a,'tab_cur')==0 and not wins(a),'its x closes it without asking, the open tab stays')
+    u.PostMessageW(a.h,0x10,0,0);d=wait_win(a,'INK PDF');ok(d and peek(a,'tab_cur')==1,'closing the window asks for the edited tab')
+    u.PostMessageW(d,0x111,2,0);time.sleep(.5);a.alive()
+    a.cmd(36,.3);d=wait_win(a,'INK PDF');u.PostMessageW(d,0x111,7,0);time.sleep(1)
+    ok(peek(a,'tab_n')==1 and peek(a,'barh')==bh and peek(a,'npages')==3,'Ctrl+W, No: closed, the strip goes')
+    open(P('bad.pdf'),'wb').write(b'%PDF-1.4\ngarbage\n%%EOF\n');hand(a,P('bad.pdf'));d=wait_win(a,'INK PDF');u.PostMessageW(d,0x111,2,0);time.sleep(1)
+    ok(peek(a,'tab_n')==1 and L()==sz('a.pdf') and peek(a,'npages')==3,'a damaged file: the open tab comes back')
+    a.cmd(36,1);ok(peek(a,'npages')==0,'closing the last tab empties the window');a.kill()
+
 def test_stamp():
     """Leaves the stamp kept in %APPDATA% and HKCU as it found them"""
     print('--- stamp');import winreg;from PIL import ImageDraw
@@ -279,6 +361,17 @@ def test_stamp():
             except OSError: pass
         for n,v in regs.items(): winreg.SetValueEx(key,n,0,winreg.REG_DWORD,v)
 
-test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp()
+import winreg                     # drawing keeps the colours in HKCU: put them back afterwards
+_ck=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF');_cn=('PenColors','HiColors','RecentColors','CustomColors');_cv={}
+for n in _cn:
+    try: _cv[n]=winreg.QueryValueEx(_ck,n)[0]
+    except OSError: pass
+try:
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs()
+finally:
+    for n in _cn:
+        try: winreg.DeleteValue(_ck,n)
+        except OSError: pass
+    for n,v in _cv.items(): winreg.SetValueEx(_ck,n,0,winreg.REG_BINARY,v)
 shutil.rmtree(tmp,ignore_errors=True)
 print('FAILED: %d'%fails if fails else 'all passed');sys.exit(bool(fails))

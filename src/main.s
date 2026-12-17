@@ -45,12 +45,14 @@ PROC start,128
  mov [rip+doccommit],rax
  inv VirtualAlloc,0,MAXOBJ*16,0x3000,4
  mov [rip+objtab],rax
- inv VirtualAlloc,0,MAXPAGES*12,0x3000,4
+ inv VirtualAlloc,0,MAXPAGES*16,0x3000,4
  mov [rip+pgw],rax
  add rax,MAXPAGES*4
  mov [rip+pgh],rax
  add rax,MAXPAGES*4
  mov [rip+pgy],rax
+ add rax,MAXPAGES*4
+ mov [rip+pgx],rax
  inv VirtualAlloc,0,MAXOBJ*16,0x2000,4 # committed by tx_grow
  mov [rip+txlist],rax
  lea rcx,[rip+ctab]        # character classes: 1 whitespace, 2 delimiter
@@ -62,6 +64,7 @@ PROC start,128
  .endr
  inv QueryPerformanceFrequency,+qfreq
  call render_init
+ call color_load
  # window
  STR rcx,"InkPdfViewer"
  call u8w
@@ -82,8 +85,22 @@ PROC start,128
  mov [rbp+_wc+32],rax
  mov [rbp+_wc+72],rax
  mov [rbp+_wc+64],rsi
- inv RegisterClassExW,_wc
- inv CreateWindowExW,0x10,rsi,0,0x02CF0000,~0x7fffffff,~0x7fffffff,1180,860,0,0,rbx,0
+ inv GetCommandLineW       # already running: hand the files over
+ lea rdx,[rbp+_msg]
+ inv CommandLineToArgvW,rax,rdx
+ test rax,rax
+ jz 16f
+ inv fwd_files,rax,"dword ptr [rbp+_msg]"
+16: inv RegisterClassExW,_wc
+ inv GetSystemMetrics,16   # wide enough for every button with its name, if the screen is
+ mov r12d,1340
+ cmp eax,r12d
+ cmovl r12d,eax
+ inv GetSystemMetrics,17
+ mov r13d,880
+ cmp eax,r13d
+ cmovl r13d,eax
+ inv CreateWindowExW,0x10,rsi,0,0x02CF0000,~0x7fffffff,~0x7fffffff,r12,r13,0,0,rbx,0
  mov rbx,rax
  inv ShowWindow,rbx,1
  call upd_startup
@@ -93,9 +110,16 @@ PROC start,128
  inv CommandLineToArgvW,rax,rdx
  test rax,rax
  jz 2f
- cmp dword ptr [rbp+_wc],2
- jb 2f
- inv open_path,[rax+8]
+ mov r12,rax               # every file in a tab
+ mov r13d,1
+21: cmp r13d,[rbp+_wc]
+ jae 2f
+ mov rax,[r12+r13*8]
+ cmp word ptr [rax],0x2F
+ je 22f
+ inv tab_open,rax
+22: inc r13d
+ jmp 21b
 2: inv GetMessageW,_msg,0,0,0
  test eax,eax
  jle 3f
@@ -117,8 +141,8 @@ PROC u8w                   # rcx = UTF-8 asciz -> rax = UTF-16 in a ring of 8 bu
  inv MultiByteToWideChar,65001,0,r8,~0,rbx,512
  mov rax,rbx
  LEAVE_
-PROC mkfont,96             # rcx = face, edx = height, r8d = weight -> rax
- LOC _lf,0
+PROC mkfont,96             # rcx = face, edx = height, r8d = weight (| 0x10000 italic,
+ LOC _lf,0                 #  | 0x20000 underline) -> rax
  mov rsi,rcx
  lea rdi,[rbp+_lf]
  xor eax,eax
@@ -126,6 +150,11 @@ PROC mkfont,96             # rcx = face, edx = height, r8d = weight -> rax
  rep stosq
  neg edx
  mov [rbp+_lf],edx
+ bt r8d,16
+ setc byte ptr [rbp+_lf+20]
+ bt r8d,17
+ setc byte ptr [rbp+_lf+21]
+ and r8d,0xFFFF
  mov [rbp+_lf+16],r8d
  mov byte ptr [rbp+_lf+23],1
  mov byte ptr [rbp+_lf+26],5
@@ -217,6 +246,7 @@ PROC make_fonts
  mov [rip+font_ico],rax
  SCALE ecx,54
  mov [rip+barh],ecx
+ mov [rip+tbh],ecx
  SCALE ecx,12
  mov [rip+gap],ecx
  mov [rip+pan_pad],ecx
@@ -238,6 +268,8 @@ PROC relayout
  divsd xmm0,[rip+c96]
  mulsd xmm0,[rip+zoom]
  movsd [rip+scale],xmm0
+ cmp dword ptr [rip+ov_on],0
+ jne .Lrl_grid
  xor ebx,ebx
  xor edi,edi               # widest
  mov esi,[rip+gap]
@@ -256,7 +288,80 @@ PROC relayout
  add edi,[rip+gap]
  mov [rip+docw],edi
  mov [rip+doch],esi
- LEAVE_
+ xor ebx,ebx               # one centred column
+4: cmp ebx,[rip+npages]
+ jae 9f
+ call page_px
+ mov ecx,[rip+docw]
+ sub ecx,eax
+ sar ecx,1
+ mov rdx,[rip+pgx]
+ mov [rdx+rbx*4],ecx
+ inc ebx
+ jmp 4b
+.Lrl_grid:                 # overview: as many columns as fit, the number under each page
+ xor ebx,ebx
+ xor edi,edi
+5: cmp ebx,[rip+npages]
+ jae 6f
+ call page_px
+ cmp eax,edi
+ cmovg edi,eax
+ inc ebx
+ jmp 5b
+6: mov r12d,edi            # cell width
+ mov r13d,edi
+ add r13d,[rip+gap]        # pitch
+ SCALE r15d,26             # room for the page number
+ mov eax,[rip+vieww]
+ sub eax,[rip+gap]
+ cdq
+ idiv r13d
+ mov ecx,1
+ cmp eax,ecx
+ cmovl eax,ecx
+ mov r14d,eax              # columns
+ mov esi,[rip+gap]
+ xor edi,edi
+ xor r10d,r10d             # row height
+ xor ebx,ebx
+7: cmp ebx,[rip+npages]
+ jae 8f
+ call page_px
+ cmp edx,r10d
+ cmovg r10d,edx
+ mov ecx,r12d
+ sub ecx,eax
+ sar ecx,1
+ mov eax,edi
+ imul eax,r13d
+ add eax,ecx
+ add eax,[rip+gap]
+ mov rcx,[rip+pgx]
+ mov [rcx+rbx*4],eax
+ mov rcx,[rip+pgy]
+ mov [rcx+rbx*4],esi
+ inc edi
+ cmp edi,r14d
+ jb 75f
+ add esi,r10d
+ add esi,[rip+gap]
+ add esi,r15d
+ xor edi,edi
+ xor r10d,r10d
+75: inc ebx
+ jmp 7b
+8: test edi,edi
+ jz 85f
+ add esi,r10d
+ add esi,[rip+gap]
+ add esi,r15d
+85: mov [rip+doch],esi
+ mov eax,r14d
+ imul eax,r13d
+ add eax,[rip+gap]
+ mov [rip+docw],eax
+9: LEAVE_
 # view_changed: clamp the scroll position, find visible pages, wake the worker.
 # An axis along which everything fits into the window is locked to the centre, so
 # neither a drag nor the inertia of a flick can push the paper away.
@@ -424,6 +529,54 @@ fit_zoom:
  cvtsi2sd xmm1,dword ptr [rip+dpi]
  divsd xmm0,xmm1
  ret
+# overview: ecx = page to show when leaving (-1: the one it was entered from). Toggles
+#  between the reading view and all pages as a grid
+PROC overview
+ mov ebx,ecx
+ cmp dword ptr [rip+npages],0
+ je 9f
+ cmp dword ptr [rip+ov_on],0
+ jne 5f
+ mov eax,[rip+curpage]
+ mov [rip+ov_page],eax
+ movsd xmm0,[rip+zoom]
+ movsd [rip+ov_zoom],xmm0
+ xorpd xmm1,xmm1           # widest page
+ mov ecx,[rip+npages]
+ mov rax,[rip+pgw]
+2: cvtss2sd xmm2,dword ptr [rax+rcx*4-4]
+ maxsd xmm1,xmm2
+ dec ecx
+ jnz 2b
+ movsd xmm0,[rip+c_ovcell]
+ divsd xmm0,xmm1
+ maxsd xmm0,[rip+zmin]
+ minsd xmm0,[rip+zopen]
+ movsd [rip+mtmp],xmm0
+ inv EnterCriticalSection,+g_lock
+ movsd xmm0,[rip+mtmp]
+ movsd [rip+zoom],xmm0
+ mov dword ptr [rip+ov_on],1
+ call relayout
+ inv LeaveCriticalSection,+g_lock
+ mov ebx,[rip+ov_page]
+ jmp 7f
+5: test ebx,ebx
+ jns 6f
+ mov ebx,[rip+ov_page]
+6: inv EnterCriticalSection,+g_lock
+ mov dword ptr [rip+ov_on],0
+ movsd xmm0,[rip+ov_zoom]
+ movsd [rip+zoom],xmm0
+ call relayout
+ inv LeaveCriticalSection,+g_lock
+7: mov eax,[rip+docw]
+ sub eax,[rip+vieww]
+ sar eax,1
+ mov [rip+scrollx],eax
+ inv goto_page,rbx
+ call redraw
+9: LEAVE_
 PROC goto_page             # ecx = page (clamped)
  xor eax,eax
  test ecx,ecx
@@ -491,6 +644,7 @@ PROC close_doc
  inv KillTimer,[rip+hwnd],1
  inv EnterCriticalSection,+g_lock
  xor eax,eax
+ mov [rip+ov_on],eax
  mov [rip+npages],eax
  mov [rip+vis0],eax
  mov [rip+vis1],eax
@@ -1115,9 +1269,13 @@ PROC text_click,48
  cmp [rbp+_rc+4],eax
  jge 55f
  mov [rbp+_rc+4],eax
-55: STR rcx,"Malgun Gothic"
+55: mov eax,[rbp+_h]
+ mov [rip+ed_fh],eax
+ call edit_weight
+ mov r8d,eax
+ STR rcx,"Malgun Gothic"
  call u8w
- inv mkfont,rax,"dword ptr [rbp+_h]",400
+ inv mkfont,rax,"dword ptr [rbp+_h]",r8
  mov [rip+h_editfont],rax
  SCALE ecx,90              # width: the line plus room to grow
  mov edx,[rbp+_rc+8]
@@ -1209,6 +1367,8 @@ PROC edit_end              # ecx = 1 commit / 0 cancel
  movsd [rip+ed_pt],xmm0
  movsd [rip+ed_pt+8],xmm1
  call ui_color
+ mov ecx,[rip+ed_color]
+ call color_used
  lea rax,[rip+ed_addtext]
  lea rcx,[rip+edittext]
  mov edx,r13d
@@ -1228,8 +1388,22 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
  je 6f
  jmp 8f
 2: cmp edi,27
- jne 3f
+ jne 21f
  inv edit_end,0
+ jmp 7f
+21: mov eax,edi            # Ctrl+B / I / U: styles of new text
+ lea rcx,[rip+.Lep_keys]
+ xor edx,edx
+22: cmp al,[rcx+rdx]
+ je 23f
+ inc edx
+ cmp edx,3
+ jb 22b
+ jmp 3f
+23: call .Lep_ctrl
+ jns 3f
+ add edx,47
+ inv command,rdx
  jmp 7f
 3: cmp edi,13
  jne 8f
@@ -1239,7 +1413,15 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
  jmp 7f
 4: cmp edi,27
  je 7f
- cmp edi,13
+ cmp edi,2                 # the characters of Ctrl+B / I / U
+ je 41f
+ cmp edi,9
+ je 41f
+ cmp edi,0x15
+ jne 42f
+41: call .Lep_ctrl
+ js 7f
+42: cmp edi,13
  jne 8f
  call .Lep_shift
  js 8f
@@ -1252,6 +1434,16 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
  LEAVE_
 8: inv CallWindowProcW,[rip+oldeditproc],rbx,rsi,rdi,[rbp+_l]
  LEAVE_
+.Lep_keys: .ascii "BIU"
+.Lep_ctrl:                 # SF set when Ctrl is down
+ push rdx
+ sub rsp,32
+ mov ecx,17
+ call GetKeyState
+ add rsp,32
+ pop rdx
+ test ax,ax
+ ret
 .Lep_shift:                # SF set when Shift is down
  sub rsp,40
  mov ecx,16
@@ -1260,6 +1452,38 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
  test ax,ax
  ret
 
+edit_weight:               # -> eax = mkfont weight and flags for the editor
+ mov eax,400
+ cmp dword ptr [rip+ed_new],0
+ je 2f
+ cmp dword ptr [rip+tx_bold],0
+ je 4f
+ mov eax,700
+4: cmp dword ptr [rip+tx_italic],0
+ je 3f
+ or eax,0x10000
+3: cmp dword ptr [rip+tx_under],0
+ je 2f
+ or eax,0x20000
+2: ret
+PROC edit_style            # a style changed: show it in an open editor for new text
+ mov rbx,[rip+h_edit]
+ test rbx,rbx
+ jz 9f
+ cmp dword ptr [rip+ed_new],0
+ je 8f
+ call edit_weight
+ mov r8d,eax
+ STR rcx,"Malgun Gothic"
+ call u8w
+ inv mkfont,rax,"dword ptr [rip+ed_fh]",r8
+ mov rsi,rax
+ inv SendMessageW,rbx,0x30,rsi,1
+ inv DeleteObject,[rip+h_editfont]
+ mov [rip+h_editfont],rsi
+8: inv SetFocus,rbx
+9: call redraw
+ LEAVE_
 # pen_add: append the client point ecx,edx to the stroke on page pen_page
 PROC pen_add
  mov eax,[rip+pen_n]
@@ -1279,10 +1503,17 @@ PROC pen_add
 # ---- commands ----------------------------------------------------------------------------
 PROC command               # ecx = id
  mov ebx,ecx
+ lea eax,[rbx-47]          # text styles apply to the open editor
+ cmp eax,2
+ jbe 2f
  inv edit_end,1
- cmp ebx,9                 # Esc
+2: cmp ebx,9                 # Esc
  jne 2f
- mov ebx,M_HAND
+ cmp dword ptr [rip+ov_on],0
+ je 15f
+ inv overview,~0           # leaves the overview first
+ jmp 9f
+15: mov ebx,M_HAND
  cmp dword ptr [rip+mg_on],0
  je 2f
  mov ebx,64
@@ -1295,16 +1526,25 @@ PROC command               # ecx = id
  ja 2f
  call merge_command
  jmp 9f
-2: cmp ebx,1
+2: cmp ebx,1                # open: one file or several, each in a tab of its own
  jne 2f
  call merge_close
- call confirm_discard
+ inv file_dialog,2
  test eax,eax
  jz 9f
- inv file_dialog,0
- test eax,eax
- jz 9f
- inv open_path,+dlgpath
+ call open_list
+ jmp 9f
+2: cmp ebx,36               # tabs: close, next, previous
+ jne 2f
+ inv tab_close,"dword ptr [rip+tab_cur]"
+ jmp 9f
+2: cmp ebx,37
+ jne 2f
+ inv tab_step,1
+ jmp 9f
+2: cmp ebx,38
+ jne 2f
+ inv tab_step,~0
  jmp 9f
 2: cmp dword ptr [rip+mg_on],0 # the merge list is modal
  jne 9f
@@ -1325,6 +1565,16 @@ PROC command               # ecx = id
  jz 9f
  inv save_file,+dlgpath
  jmp 9f
+2: cmp ebx,35
+ jne 2f
+ inv overview,~0
+ jmp 9f
+2: lea eax,[rbx-32]        # the fitting zooms are for the reading view
+ cmp eax,2
+ ja 2f
+ cmp dword ptr [rip+ov_on],0
+ je 2f
+ inv overview,~0
 2: cmp ebx,20
  jne 2f
  call undo
@@ -1412,7 +1662,17 @@ PROC command               # ecx = id
 2: lea eax,[rbx-40]
  cmp eax,3
  ja 2f
+ cmp eax,[rip+coloridx]    # the selected one again: the palette
+ je 25f
  mov [rip+coloridx],eax
+ jmp 2f
+25: call color_pick
+2: lea eax,[rbx-47]        # styles of new text
+ cmp eax,2
+ ja 2f
+ lea rcx,[rip+tx_bold]
+ xor dword ptr [rcx+rax*4],1
+ call edit_style
 2: cmp ebx,44
  jne 2f
  cmp dword ptr [rip+textsize],6
@@ -1431,7 +1691,7 @@ PROC command               # ecx = id
 PROC bar_hit
  mov r12d,ecx
  xor eax,eax
- cmp edx,[rip+barh]
+ cmp edx,[rip+tbh]
  jge 9f
  lea rbx,[rip+buttons]
  SCALE esi,6
@@ -1464,15 +1724,16 @@ PROC draw_bar,64           # rcx = dc
  LOC _tipb,40
  LOC _tipx,48
  mov r12,rcx
+ inv tab_draw,r12
  mov qword ptr [rbp+_tipb],0
  xor eax,eax
  mov [rbp+_rc],rax
  mov eax,[rip+clientw]
  mov [rbp+_rc+8],eax
- mov eax,[rip+barh]
+ mov eax,[rip+tbh]
  mov [rbp+_rc+12],eax
  inv fill,r12,_rc,0xFFFFFF
- mov eax,[rip+barh]
+ mov eax,[rip+tbh]
  dec eax
  mov [rbp+_rc+4],eax
  inv fill,r12,_rc,0xDDD9D6
@@ -1496,7 +1757,7 @@ PROC draw_bar,64           # rcx = dc
 15:
  SCALE ecx,4
  mov [rbp+_rc+4],ecx
- mov eax,[rip+barh]
+ mov eax,[rip+tbh]
  sub eax,ecx
  dec eax
  mov [rbp+_rc+12],eax
@@ -1510,7 +1771,7 @@ PROC draw_bar,64           # rcx = dc
  mov [rbp+_rc+8],eax
  SCALE ecx,12
  mov [rbp+_rc+4],ecx
- mov eax,[rip+barh]
+ mov eax,[rip+tbh]
  sub eax,ecx
  mov [rbp+_rc+12],eax
  inv fill,r12,_rc,0xDDD9D6
@@ -1522,7 +1783,15 @@ PROC draw_bar,64           # rcx = dc
  cmp edi,60
  jne 21f
  mov r14d,[rip+pan_on]
-21: cmp edi,61
+21: lea eax,[rdi-47]
+ cmp eax,2
+ ja 210f
+ lea rcx,[rip+tx_bold]
+ mov r14d,[rcx+rax*4]
+210: cmp edi,35
+ jne 211f
+ mov r14d,[rip+ov_on]
+211: cmp edi,61
  jne 22f
  mov r14d,[rip+mg_on]
 22: cmp edi,70             # lit: a new version is waiting, grey: busy
@@ -1575,7 +1844,7 @@ PROC draw_bar,64           # rcx = dc
  mov r8d,[rbp+_rc]
  add r8d,[rbp+_rc+8]
  sar r8d,1
- mov r9d,[rip+barh]
+ mov r9d,[rip+tbh]
  sar r9d,1
  mov edx,r9d
  sub edx,ecx
@@ -1646,7 +1915,7 @@ PROC draw_bar,64           # rcx = dc
  inv wsprintfW,+statbuf,rdx,r8,r9,r10
  mov [rbp+_rc],r13d
  mov dword ptr [rbp+_rc+4],0
- mov eax,[rip+barh]
+ mov eax,[rip+tbh]
  mov [rbp+_rc+12],eax
  SCALE ecx,16
  mov eax,[rip+clientw]
@@ -1724,7 +1993,7 @@ PROC draw_bar,64           # rcx = dc
  add eax,ecx
  mov [rbp+_rc+8],eax
  mov dword ptr [rbp+_rc+4],0
- mov eax,[rip+barh]
+ mov eax,[rip+tbh]
  dec eax
  mov [rbp+_rc+12],eax
  inv fill,r12,_rc,0xFFFFFF
@@ -1789,7 +2058,12 @@ PROC bar_layout            # the bar for the current window width
  jle 2f
  mov dword ptr [rip+tb_compact],1
  SCALE ecx,40
-2: mov [rip+barh],ecx
+2: mov [rip+tbh],ecx
+ cmp dword ptr [rip+tab_n],2
+ jb 3f
+ SCALE eax,32              # the tab strip
+ add ecx,eax
+3: mov [rip+barh],ecx
  call bar_width
  mov [rip+tb_total],eax
  call bar_clamp
@@ -2040,13 +2314,107 @@ PROC paint_pages,80        # rcx = dc
  jmp .Lpp_next
 .Lpp_done:
  LEAVE_
+# paint_ov: rcx = dc. Overview: page numbers, a frame on the page it was entered from
+#  and on the page under the pointer
+PROC paint_ov,64
+ LOC _rc,0
+ LOC _f,16
+ mov r12,rcx
+ or r15d,-1
+ cmp dword ptr [rip+st_in],0
+ je 2f
+ mov eax,[rip+cury]
+ cmp eax,[rip+barh]
+ jl 2f
+ inv pick_page,"dword ptr [rip+curx]","dword ptr [rip+cury]"
+ mov r15d,eax
+2: inv SelectObject,r12,[rip+font_ui]
+ inv SetTextColor,r12,0x6A625C
+ mov ebx,[rip+vis0]
+3: cmp ebx,[rip+vis1]
+ ja 9f
+ cmp ebx,[rip+npages]
+ jae 9f
+ call page_px
+ mov r13d,eax
+ mov r14d,edx
+ call page_xy
+ mov [rbp+_rc],r8d
+ mov [rbp+_rc+4],r9d
+ add r8d,r13d
+ add r9d,r14d
+ mov [rbp+_rc+8],r8d
+ mov [rbp+_rc+12],r9d
+ mov esi,0xD77800          # where the reading view was
+ SCALE edi,3
+ cmp ebx,[rip+ov_page]
+ je 4f
+ mov esi,0xE0B78A          # under the pointer
+ SCALE edi,2
+ cmp ebx,r15d
+ jne 5f
+4: inv frame,r12,_rc,rsi,rdi
+5: SCALE eax,4             # the number below
+ add [rbp+_rc+12],eax
+ mov eax,[rbp+_rc+12]
+ mov [rbp+_rc+4],eax
+ SCALE eax,20
+ add [rbp+_rc+12],eax
+ STR rcx,"%u"
+ call u8w
+ lea r8d,[rbx+1]
+ inv wsprintfW,+statbuf,rax,r8
+ inv DrawTextW,r12,+statbuf,~0,_rc,0x25
+ inc ebx
+ jmp 3b
+9: LEAVE_
+PROC frame,16              # rcx = dc, rdx = RECT* (inner), r8d = colour, r9d = thickness
+ LOC _r,0
+ mov rbx,rcx
+ mov rsi,rdx
+ mov r12d,r8d
+ mov r13d,r9d
+ mov eax,[rsi]             # top
+ sub eax,r13d
+ mov [rbp+_r],eax
+ mov edx,[rsi+4]
+ sub edx,r13d
+ mov [rbp+_r+4],edx
+ mov ecx,[rsi+8]
+ add ecx,r13d
+ mov [rbp+_r+8],ecx
+ mov ecx,[rsi+4]
+ mov [rbp+_r+12],ecx
+ inv fill,rbx,_r,r12
+ mov eax,[rsi+12]          # bottom
+ mov [rbp+_r+4],eax
+ add eax,r13d
+ mov [rbp+_r+12],eax
+ inv fill,rbx,_r,r12
+ mov eax,[rsi+4]           # left
+ mov [rbp+_r+4],eax
+ mov eax,[rsi+12]
+ mov [rbp+_r+12],eax
+ mov eax,[rsi]
+ mov [rbp+_r+8],eax
+ inv fill,rbx,_r,r12
+ mov eax,[rsi+8]           # right
+ mov [rbp+_r],eax
+ add eax,r13d
+ mov [rbp+_r+8],eax
+ inv fill,rbx,_r,r12
+ LEAVE_
 # overlays: hovered line, stroke and highlight in progress, scroll thumb
 PROC paint_overlay,64      # rcx = dc
  LOC _rc,0
  LOC _pen,16
  LOC _old,24
  mov r12,rcx
- cmp dword ptr [rip+hov_on],0
+ cmp dword ptr [rip+ov_on],0
+ je 15f
+ inv paint_ov,r12
+ jmp 5f
+15: cmp dword ptr [rip+hov_on],0
  je 2f
  inv grp_rect,_rc
  inv GetStockObject,5      # NULL_BRUSH
@@ -2275,12 +2643,24 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  inv KillTimer,[rip+hwnd],1
  cmp qword ptr [rip+h_edit],0
  je 2f
- inv edit_end,1            # clicking elsewhere commits the text
+ cmp r13d,[rip+barh]       # a text style button keeps the editor open
+ jge 15f
+ inv bar_hit,r12,r13
+ lea ecx,[rax-47]
+ cmp ecx,2
+ ja 15f
+ inv command,rax
+ jmp 9f
+15: inv edit_end,1         # clicking elsewhere commits the text
  jmp 9f
 2: inv SetFocus,[rip+hwnd]
- cmp r13d,[rip+barh]
- jge 3f
+ cmp r13d,[rip+tbh]
+ jge 25f
  inv bar_down,r12,r13
+ jmp 9f
+25: cmp r13d,[rip+barh]
+ jge 3f
+ inv tab_down,r12,r13
  jmp 9f
 3: cmp dword ptr [rip+mg_on],0
  je 31f
@@ -2312,7 +2692,12 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  inv SetCapture,[rip+hwnd]
  inv thumb_move,r13
  jmp 9f
-4: inv GetKeyState,32      # Space = temporary hand
+4: cmp dword ptr [rip+ov_on],0 # overview: a drag scrolls, a tap opens the page
+ je 41f
+ mov [rip+ov_px],r12d
+ mov [rip+ov_py],r13d
+ jmp 5f
+41: inv GetKeyState,32     # Space = temporary hand
  test ax,ax
  js 5f
  cmp dword ptr [rip+mode],M_HAND
@@ -2406,7 +2791,13 @@ PROC on_move,16            # ecx, edx
  je 75f
  inv merge_hover,r12,r13
  LEAVE_
-75: cmp dword ptr [rip+mode],M_STAMP # the stamp follows the pointer
+75: cmp dword ptr [rip+ov_on],0 # overview: the frame follows the pointer
+ je 74f
+ mov dword ptr [rip+st_in],1
+ call track_leave
+ call redraw
+ LEAVE_
+74: cmp dword ptr [rip+mode],M_STAMP # the stamp follows the pointer
  jne 76f
  mov dword ptr [rip+st_in],1
  call track_leave
@@ -2478,7 +2869,29 @@ PROC on_up,48              # ecx, edx
  jmp 8f
 2: cmp ebx,D_PAN
  jne 4f
- call now                  # flick: keep moving when released at speed
+ cmp dword ptr [rip+ov_on],0
+ je 25f
+ SCALE esi,6
+ mov eax,r12d
+ sub eax,[rip+ov_px]
+ mov ecx,eax
+ neg ecx
+ cmovns eax,ecx
+ mov edx,r13d
+ sub edx,[rip+ov_py]
+ mov ecx,edx
+ neg ecx
+ cmovns edx,ecx
+ cmp eax,edx
+ cmovl eax,edx
+ cmp eax,esi
+ jge 25f
+ inv pick_page,r12,r13
+ test eax,eax
+ js 25f
+ inv overview,rax
+ jmp 9f
+25: call now               # flick: keep moving when released at speed
  subsd xmm0,[rip+dragt]
  ucomisd xmm0,[rip+c006]
  ja 9f
@@ -2500,6 +2913,8 @@ PROC on_up,48              # ecx, edx
 4: cmp ebx,D_PEN
  jne 5f
  call ui_color
+ mov ecx,[rip+ed_color]
+ call color_used
  call pen_width
  mulsd xmm0,[rip+p2k]
  movsd [rip+ed_size],xmm0
@@ -2537,6 +2952,8 @@ PROC on_up,48              # ecx, edx
  lea rcx,[rbp+_box]
  call normbox
  call ui_color
+ mov ecx,[rip+ed_color]
+ call color_used
  lea rax,[rip+ed_highlight]
  lea rcx,[rbp+_box]
  call do_edit
@@ -2607,7 +3024,7 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  inv edit_end,1
  inv ScreenToClient,[rip+hwnd],_pt
  mov eax,[rbp+_pt+4]       # over the toolbar: slide it
- cmp eax,[rip+barh]
+ cmp eax,[rip+tbh]
  jge 15f
  inv bar_wheel,rbx
  test eax,eax
@@ -2754,6 +3171,8 @@ PROC wndproc,0x120
  MSG 0x2E0,.Lwp_dpi
  MSG 0x24,.Lwp_minmax
  MSG 0x10,.Lwp_close
+ MSG 0x4A,.Lwp_copy
+ MSG 0x8011,.Lwp_handed
  MSG 2,.Lwp_destroy
 .Lwp_def:
  inv DefWindowProcW,rbx,rsi,rdi,[rbp+_l]
@@ -2892,9 +3311,14 @@ PROC wndproc,0x120
  SCALE ecx,320
  mov [r12+28],ecx
  jmp .Lwp_zero
+.Lwp_copy:
+ inv on_copydata,r12
+ jmp .Lwp_ret
+.Lwp_handed:
+ inv on_handed,r12
+ jmp .Lwp_zero
 .Lwp_close:
- inv edit_end,1
- call confirm_discard
+ call tab_quit
  test eax,eax
  jz .Lwp_zero
  inv DestroyWindow,rbx

@@ -225,9 +225,8 @@ page_px:
  ret
 # page_xy: ebx = page, eax = its width -> r8d = x, r9d = y in client pixels
 page_xy:
- mov r8d,[rip+docw]
- sub r8d,eax
- sar r8d,1
+ mov rcx,[rip+pgx]
+ mov r8d,[rcx+rbx*4]
  sub r8d,[rip+scrollx]
  add r8d,[rip+viewx]
  mov rcx,[rip+pgy]

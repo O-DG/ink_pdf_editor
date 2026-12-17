@@ -722,7 +722,7 @@ PROC ed_addtext            # rcx = text, edx = length; at ed_pt, ed_size, ed_col
  xor eax,eax
  mov ecx,4096
  rep stosq
- inv fb_build,r12,r13,0
+ inv fb_build,r12,r13,"dword ptr [rip+tx_bold]"
  inv ap_begin,+sk_font,+fb_entry,+sk_none
  mov ecx,[rip+ed_color]
  call wcolor
@@ -733,26 +733,8 @@ PROC ed_addtext            # rcx = text, edx = length; at ed_pt, ed_size, ed_col
  movsd xmm0,[rip+ed_size]
  call wnum
  WS "Tf\n"
- # upright in the view, whatever the page rotation is
- movsd xmm6,[rip+p2k]
- movsd xmm0,[rip+p2u]
- divsd xmm0,xmm6
- call wnum
- movsd xmm0,[rip+p2u+8]
- divsd xmm0,xmm6
- call wnum
- xorpd xmm0,xmm0
- subsd xmm0,[rip+p2u+16]
- divsd xmm0,xmm6
- call wnum
- xorpd xmm0,xmm0
- subsd xmm0,[rip+p2u+24]
- divsd xmm0,xmm6
- call wnum
- movsd xmm0,[rip+ed_pt]
- call wnum
- movsd xmm0,[rip+ed_pt+8]
- call wnum
+ call tx_matrix
+ call wmatrix
  WS "Tm\n<"
  xor r14d,r14d
 2: cmp r14d,r13d
@@ -773,11 +755,114 @@ PROC ed_addtext            # rcx = text, edx = length; at ed_pt, ed_size, ed_col
  call wnum
  WS "Td\n<"
  jmp 2b
-5: WS "> Tj\nET\nQ\n"
+5: WS "> Tj\nET\n"
+ cmp dword ptr [rip+tx_under],0
+ je 8f
+ # underline: in the text's own space, one rule per line
+ WS "q "
+ call wmatrix
+ WS "cm "
+ mov ecx,[rip+ed_color]
+ call wcolor
+ WS "RG "
+ movsd xmm0,[rip+ed_size]
+ mulsd xmm0,[rip+c_ul]
+ call wnum
+ WS "w\n"
+ xor r14d,r14d             # character
+ xor ebx,ebx               # line
+6: xorpd xmm0,xmm0
+ movsd [rip+mtmp],xmm0     # width in 1/1000 em
+61: cmp r14d,r13d
+ jae 62f
+ movzx eax,word ptr [r12+r14*2]
+ cmp eax,10
+ je 62f
+ inc r14d
+ cmp eax,13
+ je 61b
+ call fb_gid
+ lea rcx,[rip+fb_w]
+ movsd xmm0,[rip+mtmp]
+ addsd xmm0,[rcx+rax*8]
+ movsd [rip+mtmp],xmm0
+ jmp 61b
+62: xorpd xmm0,xmm0
+ ucomisd xmm0,[rip+mtmp]
+ je 63f
+ cvtsi2sd xmm0,ebx         # y = -(line * leading + 0.12) * size
+ mulsd xmm0,[rip+clead]
+ addsd xmm0,[rip+c012]
+ mulsd xmm0,[rip+ed_size]
+ xorpd xmm1,xmm1
+ subsd xmm1,xmm0
+ movsd [rip+mtmp+8],xmm1
+ WS "0 "
+ movsd xmm0,[rip+mtmp+8]
+ call wnum
+ WS "m "
+ movsd xmm0,[rip+mtmp]
+ mulsd xmm0,[rip+ed_size]
+ divsd xmm0,[rip+c1000]
+ call wnum
+ movsd xmm0,[rip+mtmp+8]
+ call wnum
+ WS "l S\n"
+63: cmp r14d,r13d
+ jae 64f
+ inc r14d                  # past the line break
+ inc ebx
+ jmp 6b
+64: WS "Q\n"
+8: WS "Q\n"
  call st_end
  call fb_write
  call tx_end
  LEAVE_
+# tx_matrix: tx_m = text space -> user space for new text: upright in the view whatever
+#  the page rotation is, slanted for italic, at ed_pt
+tx_matrix:
+ movsd xmm1,[rip+p2k]
+ movsd xmm0,[rip+p2u]
+ divsd xmm0,xmm1
+ movsd [rip+tx_m],xmm0
+ movsd xmm0,[rip+p2u+8]
+ divsd xmm0,xmm1
+ movsd [rip+tx_m+8],xmm0
+ xorpd xmm0,xmm0
+ subsd xmm0,[rip+p2u+16]
+ divsd xmm0,xmm1
+ movsd [rip+tx_m+16],xmm0
+ xorpd xmm0,xmm0
+ subsd xmm0,[rip+p2u+24]
+ divsd xmm0,xmm1
+ movsd [rip+tx_m+24],xmm0
+ cmp dword ptr [rip+tx_italic],0
+ je 2f
+ movsd xmm0,[rip+tx_m]
+ mulsd xmm0,[rip+c_slant]
+ addsd xmm0,[rip+tx_m+16]
+ movsd [rip+tx_m+16],xmm0
+ movsd xmm0,[rip+tx_m+8]
+ mulsd xmm0,[rip+c_slant]
+ addsd xmm0,[rip+tx_m+24]
+ movsd [rip+tx_m+24],xmm0
+2: movsd xmm0,[rip+ed_pt]
+ movsd [rip+tx_m+32],xmm0
+ movsd xmm0,[rip+ed_pt+8]
+ movsd [rip+tx_m+40],xmm0
+ ret
+wmatrix:                   # write tx_m
+ push rbx
+ xor ebx,ebx
+2: lea rax,[rip+tx_m]
+ movsd xmm0,[rax+rbx*8]
+ call wnum
+ inc ebx
+ cmp ebx,6
+ jb 2b
+ pop rbx
+ ret
 
 PROC ed_stroke             # rcx = points (x,y doubles), edx = count
  mov rsi,rcx
