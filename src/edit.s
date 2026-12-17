@@ -33,16 +33,25 @@ tx_obj:                    # eax = object number: record it, write "n g obj"
  mov ecx,[rip+txn]
  inc dword ptr [rip+txn]
  shl ecx,4
- lea rdx,[rip+txlist]
+ test ecx,0xFFFF           # the list is committed in 64 KB steps
+ jnz 2f
+ call tx_grow
+2: mov rdx,[rip+txlist]
  add rdx,rcx
  mov [rdx],ebx
  mov rcx,[rip+wp]
+ xor eax,eax
+ cmp dword ptr [rip+swapped],0
+ jne 3f
  sub rcx,[rip+docbuf]
- mov [rdx+8],rcx
+ mov eax,ebx
  shl rax,4
  add rax,[rip+objtab]
  mov rax,[rax+8]
  shr rax,48
+ jmp 4f
+3: sub rcx,[rip+sw_docbuf] # importing: always a new object
+4: mov [rdx+8],rcx
  mov [rdx+4],eax
  push rax
  mov eax,ebx
@@ -53,6 +62,15 @@ tx_obj:                    # eax = object number: record it, write "n g obj"
  WS " obj\n"
  pop rbx
  ret
+PROC tx_grow               # rcx = byte offset in txlist (kept)
+ mov rbx,rcx
+ add rcx,[rip+txlist]
+ inv VirtualAlloc,rcx,0x10000,0x1000,4
+ mov rcx,rbx
+ test rax,rax
+ jnz 2f
+ THROW E_MEMORY
+2: LEAVE_
 st_begin:                  # open a stream dictionary with a patchable /Length
  WS "<< /Length "
  mov rax,[rip+wp]
@@ -123,7 +141,7 @@ PROC dict_copy
  mov rdx,rbx
  mov rcx,rsi
  sub rcx,rbx
- call wmem
+ call wval
  WS "\n"
  jmp 2b
 7: call skipval
@@ -168,7 +186,7 @@ PROC tx_end
  jmp 3f
 2: mov r14,[rip+wp]
  sub r14,[rip+docbuf]
-3: lea rsi,[rip+txlist]    # sort by object number
+3: mov rsi,[rip+txlist]    # sort by object number
  mov r12d,[rip+txn]
  mov ecx,1
 4: cmp ecx,r12d
@@ -199,8 +217,11 @@ PROC tx_end
  shl ecx,4
  mov eax,[rsi+rcx]
  call wint
- WS " 1 "
- inc ebx
+ WS " "
+ call .Ltx_run
+ add ebx,eax
+ call wint
+ WS " "
  cmp ebx,r12d
  jb 7b
  WS "]\n"
@@ -235,17 +256,42 @@ PROC tx_end
  WS "\n"
  inv dict_copy,[rip+trailer],+sk_trailer
  ret
+.Ltx_run:                  # ebx = entry -> eax = how many consecutive numbers follow
+ mov edx,ebx
+ shl edx,4
+ mov ecx,[rsi+rdx]
+ xor eax,eax
+2: inc eax
+ lea edx,[rbx+rax]
+ cmp edx,r12d
+ jae 3f
+ shl edx,4
+ mov edx,[rsi+rdx]
+ sub edx,ecx
+ cmp edx,eax
+ je 2b
+3: ret
 .Ltx_classic:
  WS "xref\n"
  xor ebx,ebx
-8: mov r13d,ebx
+8: mov r13d,ebx            # one subsection per run of numbers
  shl r13d,4
  add r13,rsi
- STR rdx,"%u 1\n%010u %05u n \n"
- inv wsprintfA,+fmtbuf,rdx,"dword ptr [r13]","dword ptr [r13+8]","dword ptr [r13+4]"
+ mov eax,[r13]
+ call wint
+ WS " "
+ call .Ltx_run
+ mov r15d,eax
+ call wint
+ WS "\n"
+9: STR rdx,"%010u %05u n \n"
+ inv wsprintfA,+fmtbuf,rdx,"dword ptr [r13+8]","dword ptr [r13+4]"
  lea rdx,[rip+fmtbuf]
  call wstr
+ add r13,16
  inc ebx
+ dec r15d
+ jnz 9b
  cmp ebx,r12d
  jb 8b
  WS "trailer\n<< "

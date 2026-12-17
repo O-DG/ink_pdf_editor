@@ -10,7 +10,10 @@
 .set D_PEN,2
 .set D_THUMB,3
 .set D_HIGH,4
-.set DOCRESERVE,0x200000000
+.set D_PTHUMB,5            # panel: scroll thumb, pressed page, pages on the move
+.set D_PRESS,6
+.set D_PAGES,7
+.set D_ROW,8               # merge list
 
 .globl start
 PROC start,128
@@ -35,6 +38,8 @@ PROC start,128
  mov [rip+pgh],rax
  add rax,MAXPAGES*4
  mov [rip+pgy],rax
+ inv VirtualAlloc,0,MAXOBJ*16,0x2000,4 # committed by tx_grow
+ mov [rip+txlist],rax
  lea rcx,[rip+ctab]        # character classes: 1 whitespace, 2 delimiter
  .irp c,0,9,10,12,13,32
  mov byte ptr [rcx+\c],1
@@ -200,6 +205,15 @@ PROC make_fonts
  mov [rip+barh],ecx
  SCALE ecx,12
  mov [rip+gap],ecx
+ mov [rip+pan_pad],ecx
+ SCALE ecx,176
+ mov [rip+pan_w],ecx
+ SCALE ecx,178
+ mov [rip+pan_cell],ecx
+ SCALE ecx,124
+ mov [rip+th_w],ecx
+ SCALE ecx,146
+ mov [rip+th_h],ecx
  LEAVE_
 
 # ---- layout and navigation -----------------------------------------------------------
@@ -229,69 +243,81 @@ PROC relayout
  mov [rip+doch],esi
  LEAVE_
 # view_changed: clamp the scroll position, find visible pages, wake the worker.
-# When the document is smaller than the window it may be dragged anywhere inside it
+# An axis along which everything fits into the window is locked to the centre, so
+# neither a drag nor the inertia of a flick can push the paper away.
 PROC view_changed
  inv EnterCriticalSection,+g_lock
- mov eax,[rip+docw]
- sub eax,[rip+clientw]
- mov ecx,[rip+scrollx]
- call clampr
- mov [rip+scrollx],ecx
+ mov r8d,[rip+clienth]
+ sub r8d,[rip+barh]
  mov eax,[rip+doch]
- sub eax,[rip+clienth]
- add eax,[rip+barh]
+ sub eax,r8d
  mov ecx,[rip+scrolly]
- call clampr
- mov [rip+scrolly],ecx
+ jg 2f
+ sar eax,1                 # fits: centred
+ mov ecx,eax
+ jmp 3f
+2: xor edx,edx
+ test ecx,ecx
+ cmovs ecx,edx
+ cmp ecx,eax
+ cmovg ecx,eax
+3: mov [rip+scrolly],ecx
  mov r12d,ecx              # visible range of the document
- mov r13d,ecx
- add r13d,[rip+clienth]
- sub r13d,[rip+barh]
- mov r14d,r12d             # middle, for the page indicator
- add r14d,r13d
+ lea r13d,[rcx+r8]
+ lea r14d,[r12+r13]        # middle, for the page indicator
  sar r14d,1
  xor ebx,ebx
  or esi,-1
  xor edi,edi
+ xor r9d,r9d               # widest visible page
  mov dword ptr [rip+curpage],0
-2: cmp ebx,[rip+npages]
- jae 4f
+4: cmp ebx,[rip+npages]
+ jae 6f
  mov rcx,[rip+pgy]
  mov r15d,[rcx+rbx*4]
  cmp r15d,r13d
- jge 4f
+ jge 6f
  cmp r15d,r14d
- jg 25f
+ jg 45f
  mov [rip+curpage],ebx
-25: call page_px
+45: call page_px
  add edx,r15d
  cmp edx,r12d
- jle 3f
+ jle 5f
+ cmp eax,r9d
+ cmovg r9d,eax
  cmp esi,-1
  cmove esi,ebx
  mov edi,ebx
-3: inc ebx
- jmp 2b
-4: cmp esi,-1
- jne 5f
+5: inc ebx
+ jmp 4b
+6: cmp esi,-1
+ jne 7f
  mov esi,[rip+curpage]
  mov edi,esi
-5: mov [rip+vis0],esi
+7: mov [rip+vis0],esi
  mov [rip+vis1],edi
- inv LeaveCriticalSection,+g_lock
- inv SetEvent,[rip+ev_work]
- call redraw
- LEAVE_
-clampr:                    # ecx into [min(0,eax), max(0,eax)]
+ mov eax,[rip+docw]        # sideways: centre +- what the visible pages overhang
+ sub eax,[rip+vieww]
+ sar eax,1
  xor edx,edx
- test eax,eax
- jns 2f
- xchg eax,edx
-2: cmp ecx,edx
- cmovl ecx,edx
+ cmp r9d,[rip+vieww]
+ jle 8f
+ mov edx,[rip+gap]
+ lea edx,[r9+rdx*2]
+ sub edx,[rip+vieww]
+ sar edx,1
+8: mov ecx,[rip+scrollx]
+ lea r8d,[rax+rdx]
+ sub eax,edx
+ cmp ecx,r8d
+ cmovg ecx,r8d
  cmp ecx,eax
- cmovg ecx,eax
- ret
+ cmovl ecx,eax
+ mov [rip+scrollx],ecx
+ inv LeaveCriticalSection,+g_lock
+ call pan_follow           # updates the panel, wakes the worker, repaints
+ LEAVE_
 # zoom_to: xmm0 = new zoom, ecx/edx = client point that stays fixed
 PROC zoom_to,32
  LOC _rx,0
@@ -302,6 +328,7 @@ PROC zoom_to,32
  minsd xmm0,[rip+zmax]
  movapd xmm6,xmm0
  mov r12d,ecx
+ sub r12d,[rip+viewx]
  mov r13d,edx
  sub r13d,[rip+barh]
  inv EnterCriticalSection,+g_lock
@@ -350,8 +377,9 @@ PROC zoom_to,32
  call view_changed
 9: LEAVE_
 zoom_center:               # xmm0 = new zoom around the middle of the view
- mov ecx,[rip+clientw]
+ mov ecx,[rip+vieww]
  shr ecx,1
+ add ecx,[rip+viewx]
  mov edx,[rip+clienth]
  add edx,[rip+barh]
  shr edx,1
@@ -359,7 +387,7 @@ zoom_center:               # xmm0 = new zoom around the middle of the view
 # fit_zoom: ecx = 0 width / 1 whole page -> xmm0
 fit_zoom:
  mov r8d,[rip+curpage]
- mov eax,[rip+clientw]
+ mov eax,[rip+vieww]
  sub eax,[rip+gap]
  sub eax,[rip+gap]
  cvtsi2sd xmm0,eax
@@ -396,18 +424,12 @@ PROC goto_page             # ecx = page (clamped)
  mov [rip+scrolly],eax
  call view_changed
 2: LEAVE_
-center_view:               # after open: centre what is smaller than the window
+center_view:               # after open: top of the first page, centred
  mov eax,[rip+docw]
- sub eax,[rip+clientw]
+ sub eax,[rip+vieww]
  sar eax,1
  mov [rip+scrollx],eax
- xor ecx,ecx
- mov eax,[rip+doch]
- sub eax,[rip+clienth]
- add eax,[rip+barh]
- sar eax,1
- cmovg eax,ecx
- mov [rip+scrolly],eax
+ mov dword ptr [rip+scrolly],0
  jmp view_changed
 PROC now                   # -> xmm0 = seconds
  inv QueryPerformanceCounter,+qnow
@@ -417,6 +439,16 @@ PROC now                   # -> xmm0 = seconds
  LEAVE_
 
 # ---- files -----------------------------------------------------------------------------
+PROC save_cmd              # save in place; after a merge ask for a name first. eax = 1 if saved
+ lea rcx,[rip+filepath]
+ cmp dword ptr [rip+need_as],0
+ je 2f
+ inv file_dialog,1
+ test eax,eax
+ jz 9f
+ lea rcx,[rip+dlgpath]
+2: call save_file
+9: LEAVE_
 PROC confirm_discard       # -> eax = 1 to go on
  mov eax,1
  cmp dword ptr [rip+npages],0
@@ -436,7 +468,7 @@ PROC confirm_discard       # -> eax = 1 to go on
  xor ecx,ecx
  cmp eax,6                 # Yes
  jne 8f
- inv save_file,+filepath
+ call save_cmd
  mov ecx,eax
 8: mov eax,ecx
 9: LEAVE_
@@ -454,9 +486,13 @@ PROC close_doc
  mov [rip+saved_i],eax
  mov [rip+ix_ok],eax
  mov [rip+hov_on],eax
+ mov [rip+need_as],eax
+ mov [rip+pscroll],eax
  mov dword ptr [rip+an_page],-1
  inc dword ptr [rip+docgen]
  call slots_clear
+ call sel_clear
+ call set_view
  inv LeaveCriticalSection,+g_lock
  LEAVE_
 PROC open_path,32          # rcx = UTF-16 path
@@ -515,6 +551,8 @@ PROC open_path,32          # rcx = UTF-16 path
  mov eax,[rip+new_npages]
  mov [rip+npages],eax
  mov dword ptr [rip+curpage],0
+ mov dword ptr [rip+pancur],-1
+ call set_view
  xor ecx,ecx
  call fit_zoom
  minsd xmm0,[rip+zopen]
@@ -583,6 +621,7 @@ PROC save_file,16          # rcx = path -> eax = 1 on success
  inv lstrcpynW,+filepath,rbx,1024
 4: mov eax,[rip+hist_i]
  mov [rip+saved_i],eax
+ mov dword ptr [rip+need_as],0
  call set_title
  call redraw
  mov eax,1
@@ -594,6 +633,7 @@ PROC save_file,16          # rcx = path -> eax = 1 on success
  xor eax,eax
  LEAVE_
 PROC file_dialog,160       # ecx = 0 open / 1 save -> eax = 1, path in dlgpath
+                           # ecx = 2: several files, list in mselbuf
  LOC _ofn,0
  mov ebx,ecx
  lea rdi,[rbp+_ofn]
@@ -601,8 +641,9 @@ PROC file_dialog,160       # ecx = 0 open / 1 save -> eax = 1, path in dlgpath
  mov ecx,19
  rep stosq
  mov word ptr [rip+dlgpath],0
- test ebx,ebx
- jz 2f
+ mov word ptr [rip+mselbuf],0
+ cmp ebx,1
+ jne 2f
  inv lstrcpynW,+dlgpath,+filepath,1024
 2: mov dword ptr [rbp+_ofn],152
  mov rax,[rip+hwnd]
@@ -615,9 +656,16 @@ PROC file_dialog,160       # ecx = 0 open / 1 save -> eax = 1, path in dlgpath
  mov dword ptr [rbp+_ofn+56],1024
  lea rax,[rip+dlgext]
  mov [rbp+_ofn+104],rax
- test ebx,ebx
- jnz 3f
- mov dword ptr [rbp+_ofn+96],0x00081804 # explorer, file+path must exist
+ cmp ebx,1
+ je 3f
+ mov eax,0x00081804
+ cmp ebx,2
+ jne 25f
+ lea rax,[rip+mselbuf]
+ mov [rbp+_ofn+48],rax
+ mov dword ptr [rbp+_ofn+56],32768
+ mov eax,0x00081A04
+25: mov [rbp+_ofn+96],eax # # explorer, file+path must exist
  inv GetOpenFileNameW,_ofn
  LEAVE_
 3: mov dword ptr [rbp+_ofn+96],0x00080806 # overwrite prompt
@@ -643,8 +691,36 @@ PROC err_message           # explain [errcode]
 5: cmp eax,E_FONT
  jne 6f
  STR rcx,"글꼴(맑은 고딕)을 불러올 수 없습니다."
-6: call message
+6: cmp eax,E_READ
+ jne 7f
+ STR rcx,"파일을 읽을 수 없습니다."
+7: cmp qword ptr [rip+im_name],0
+ jne 8f
+ call message
  LEAVE_
+8: call u8w                # say which file could not be merged
+ mov rbx,rax
+ mov rcx,[rip+im_name]
+ call base_name
+ mov rsi,rax
+ STR rcx,"병합할 수 없는 파일: %s\n\n%s"
+ call u8w
+ inv wsprintfW,+titlebuf,rax,rsi,rbx
+ STR rcx,"INK PDF"
+ call u8w
+ inv MessageBoxW,[rip+hwnd],+titlebuf,rax,0x30
+ LEAVE_
+base_name:                 # rcx = path -> rax = file name part
+ mov rax,rcx
+2: movzx edx,word ptr [rcx]
+ add rcx,2
+ test edx,edx
+ jz 3f
+ cmp edx,0x5C
+ jne 2b
+ mov rax,rcx
+ jmp 2b
+3: ret
 # analyze: ecx = page. Makes pg_*, p2u and the run list describe it. eax = 1 if ok
 PROC analyze
  mov ebx,ecx
@@ -691,15 +767,32 @@ PROC need_page             # ecx = page: analyze, explain a failure
 2: LEAVE_
 PROC doc_changed           # the buffer holds another revision: reload. eax = HRESULT
  inv EnterCriticalSection,+g_lock
+ mov dword ptr [rip+hold],1 # no rendering until the new layout is known
  inc dword ptr [rip+docgen]
- inv LeaveCriticalSection,+g_lock
+ cmp dword ptr [rip+ed_struct],1
+ jb 4f
+ ja 2f
+ call slots_perm
+ jmp 3f
+2: call slots_clear
+3: call sel_clear
+ mov dword ptr [rip+pancur],-1
+4: inv LeaveCriticalSection,+g_lock
  mov dword ptr [rip+an_page],-1
  mov dword ptr [rip+hov_on],0
  mov dword ptr [rip+ix_ok],0
  call load_doc
  mov ebx,eax
  call seal_doc
- inv SetEvent,[rip+ev_work]
+ inv EnterCriticalSection,+g_lock
+ test ebx,ebx
+ js 5f
+ mov eax,[rip+new_npages]
+ mov [rip+npages],eax
+ call relayout
+5: mov dword ptr [rip+hold],0
+ inv LeaveCriticalSection,+g_lock
+ call view_changed
  mov eax,ebx
  LEAVE_
 hist_ptr:                  # -> rax = entry of the current revision {len, 16 bytes}
@@ -709,15 +802,19 @@ hist_ptr:                  # -> rax = entry of the current revision {len, 16 byt
  lea rdx,[rip+hist]
  add rax,rdx
  ret
-# do_edit: rax = editing function, rcx/rdx = its arguments
+# do_edit: rax = editing function, rcx/rdx = its arguments, [ed_struct] = 1 when it
+#          changes the page order. eax = 1 on success
 PROC do_edit
  call guard
  test eax,eax
  jnz 2f
+ call src_free
  call seal_doc
  mov dword ptr [rip+ix_ok],0
  mov dword ptr [rip+an_page],-1
+ mov dword ptr [rip+ed_struct],0
  call err_message
+ mov qword ptr [rip+im_name],0
  xor eax,eax
  LEAVE_
 2: mov eax,[rip+hist_i]    # a new revision; forget redo entries
@@ -730,33 +827,46 @@ PROC do_edit
  lea rsi,[rdi+24]
  mov ecx,(HISTMAX-1)*3
  rep movsq
+ lea rdi,[rip+histk]
+ lea rsi,[rdi+1]
+ mov ecx,HISTMAX-1
+ rep movsb
  dec dword ptr [rip+hist_i]
  dec dword ptr [rip+saved_i]
 4: inc dword ptr [rip+hist_i]
  mov eax,[rip+hist_i]
  mov [rip+hist_n],eax
+ lea rdx,[rip+histk]
+ mov ecx,[rip+ed_struct]
+ mov [rdx+rax],cl
  call hist_ptr
  mov rcx,[rip+doclen]
  mov [rax],rcx
  call doc_changed
+ mov esi,1
  test eax,eax
  jns 5f
+ xor esi,esi
  dec dword ptr [rip+hist_i] # the renderer rejected the result: take it back
  mov eax,[rip+hist_i]
  mov [rip+hist_n],eax
  call hist_ptr
  mov rax,[rax]
  mov [rip+doclen],rax
+ shl dword ptr [rip+ed_struct],1
  call doc_changed
  STR rcx,"편집 결과를 표시할 수 없어 변경을 취소했습니다."
  call message
-5: call set_title
+5: mov dword ptr [rip+ed_struct],0
+ call set_title
  call redraw
- mov eax,1
+ mov eax,esi
  LEAVE_
 PROC undo
- cmp dword ptr [rip+hist_i],0
- je 2f
+ mov eax,[rip+hist_i]
+ test eax,eax
+ jz 2f
+ call hist_kind
  dec dword ptr [rip+hist_i]
  call hist_ptr
  mov rcx,[rax]
@@ -764,9 +874,7 @@ PROC undo
  add rcx,[rip+docbuf]
  movups xmm0,[rcx]         # the sentinel will overwrite these, keep them for redo
  movups [rax+8],xmm0
- call doc_changed
- call set_title
- call redraw
+ jmp hist_done
 2: LEAVE_
 PROC redo
  mov eax,[rip+hist_i]
@@ -778,13 +886,23 @@ PROC redo
  movups xmm0,[rax+8]
  movups [rcx],xmm0
  inc dword ptr [rip+hist_i]
+ mov eax,[rip+hist_i]
+ call hist_kind
  call hist_ptr
  mov rcx,[rax]
  mov [rip+doclen],rcx
+hist_done:                 # common end of undo and redo
  call doc_changed
+ mov dword ptr [rip+ed_struct],0
  call set_title
  call redraw
 2: LEAVE_
+hist_kind:                 # eax = revision: stepping over it changes the page order?
+ lea rdx,[rip+histk]
+ movzx eax,byte ptr [rdx+rax]
+ add eax,eax
+ mov [rip+ed_struct],eax
+ ret
 
 # pick_page: ecx,edx = client point -> eax = page or -1; pk_u, pk_v = DIP in the page
 PROC pick_page
@@ -792,6 +910,8 @@ PROC pick_page
  mov r13d,edx
  cmp dword ptr [rip+npages],0
  je 4f
+ cmp ecx,[rip+viewx]
+ jl 4f
  mov ebx,[rip+vis0]
 2: cmp ebx,[rip+vis1]
  ja 4f
@@ -1008,6 +1128,8 @@ PROC text_click,48
  mov r14,rax
  mov eax,[rbp+_rc]
  sub eax,3
+ cmp eax,[rip+viewx]
+ cmovl eax,[rip+viewx]
  mov [rbp+_rc],eax
  mov r9d,[rbp+_st]
  inv CreateWindowExW,0,r14,r15,r9,"dword ptr [rbp+_rc]","dword ptr [rbp+_rc+4]",rdi,rsi,[rip+hwnd],100,[rip+hinst],0
@@ -1143,8 +1265,20 @@ PROC pen_add
 PROC command               # ecx = id
  mov ebx,ecx
  inv edit_end,1
- cmp ebx,1
+ cmp ebx,9                 # Esc
  jne 2f
+ mov ebx,M_HAND
+ cmp dword ptr [rip+mg_on],0
+ je 2f
+ mov ebx,64
+2: lea eax,[rbx-60]
+ cmp eax,4
+ ja 2f
+ call merge_command
+ jmp 9f
+2: cmp ebx,1
+ jne 2f
+ call merge_close
  call confirm_discard
  test eax,eax
  jz 9f
@@ -1153,11 +1287,13 @@ PROC command               # ecx = id
  jz 9f
  inv open_path,+dlgpath
  jmp 9f
-2: cmp dword ptr [rip+npages],0 # everything else needs a document
+2: cmp dword ptr [rip+mg_on],0 # the merge list is modal
+ jne 9f
+ cmp dword ptr [rip+npages],0 # everything else needs a document
  je 8f
  cmp ebx,2
  jne 2f
- inv save_file,+filepath
+ call save_cmd
  jmp 9f
 2: cmp ebx,3
  jne 2f
@@ -1192,10 +1328,6 @@ PROC command               # ecx = id
  mov ecx,1
  call fit_zoom
  call zoom_center
- mov eax,[rip+docw]
- sub eax,[rip+clientw]
- sar eax,1
- mov [rip+scrollx],eax
  inv goto_page,esi
  jmp 9f
 2: cmp ebx,33
@@ -1355,7 +1487,13 @@ PROC draw_bar,64           # rcx = dc
  xor r14d,r14d             # 1 = selected
  cmp edi,[rip+mode]
  sete r14b
- lea eax,[rdi-40]
+ cmp edi,60
+ jne 21f
+ mov r14d,[rip+pan_on]
+21: cmp edi,61
+ jne 22f
+ mov r14d,[rip+mg_on]
+22: lea eax,[rdi-40]
  cmp eax,[rip+coloridx]
  jne 3f
  mov r14d,1
@@ -1684,15 +1822,17 @@ pen_width:                 # -> xmm0 = stroke width in DIP
  divsd xmm0,[rip+c6]
  ret
 thumb:                     # -> eax = top (0 = none), edx = height, in client pixels
+ mov r9d,[rip+doch]
+ mov r11d,[rip+scrolly]
+thumb_calc:                # r9d = content height, r11d = scroll position
  mov r8d,[rip+clienth]
  sub r8d,[rip+barh]
- mov r9d,[rip+doch]
+ mov ecx,r9d
  sub r9d,r8d
  jle 3f
  mov eax,r8d
  imul rax,rax
  xor edx,edx
- mov ecx,[rip+doch]
  div rcx
  mov r10d,eax
  SCALE ecx,36
@@ -1701,7 +1841,7 @@ thumb:                     # -> eax = top (0 = none), edx = height, in client pi
  mov eax,r8d
  sub eax,r10d
  movsxd rax,eax
- movsxd rcx,dword ptr [rip+scrolly]
+ movsxd rcx,r11d
  imul rax,rcx
  cqo
  movsxd rcx,r9d
@@ -1744,10 +1884,15 @@ PROC on_paint,112
  mov [rbp+_rc+12],eax
  inv fill,rbx,_rc,0xEBE7E4
  inv SetBkMode,rbx,1
- cmp dword ptr [rip+npages],0
+ cmp dword ptr [rip+mg_on],0
+ je 15f
+ inv paint_merge,rbx
+ jmp 3f
+15: cmp dword ptr [rip+npages],0
  je 2f
  inv paint_pages,rbx
  inv paint_overlay,rbx
+ inv paint_panel,rbx
  jmp 3f
 2: inv SelectObject,rbx,[rip+font_big]
  inv SetTextColor,rbx,0x7A726C
@@ -1782,12 +1927,9 @@ PROC on_size               # ecx = width, edx = height
  inv DeleteObject,rcx
 3: inv ReleaseDC,[rip+hwnd],rbx
  inv EnterCriticalSection,+g_lock
- mov eax,[rip+clientw]     # keep the horizontal centre
- sub eax,esi
- sar eax,1
- add [rip+scrollx],eax
  mov [rip+clientw],esi
  mov [rip+clienth],edi
+ call set_view
  inv LeaveCriticalSection,+g_lock
  call view_changed
 9: LEAVE_
@@ -1805,9 +1947,10 @@ PROC pan_start             # ecx, edx = client point
  inv SetCapture,[rip+hwnd]
  call set_cursor
  LEAVE_
-PROC on_ldown              # ecx, edx
+PROC on_ldown              # ecx, edx, r8d = MK_ flags
  mov r12d,ecx
  mov r13d,edx
+ mov r14d,r8d
  inv KillTimer,[rip+hwnd],1
  cmp qword ptr [rip+h_edit],0
  je 2f
@@ -1821,9 +1964,17 @@ PROC on_ldown              # ecx, edx
  jz 9f
  inv command,eax
  jmp 9f
-3: cmp dword ptr [rip+npages],0
+3: cmp dword ptr [rip+mg_on],0
+ je 31f
+ inv merge_down,r12,r13
+ jmp 9f
+31: cmp dword ptr [rip+npages],0
  je 9f
- call thumb
+ cmp r12d,[rip+viewx]
+ jge 32f
+ inv pan_down,r12,r13,r14
+ jmp 9f
+32: call thumb
  test eax,eax
  jz 4f
  mov esi,eax
@@ -1909,12 +2060,20 @@ PROC on_move,16            # ecx, edx
  je 5f
  cmp eax,D_HIGH
  je 6f
- inv bar_hit,r12,r13
+ cmp eax,D_PTHUMB
+ jb 65f
+ inv pan_move,r12,r13
+ LEAVE_
+65: inv bar_hit,r12,r13
  cmp eax,[rip+hotbtn]
  je 7f
  mov [rip+hotbtn],eax
  call redraw
-7: inv hover,r12,r13
+7: cmp dword ptr [rip+mg_on],0
+ je 75f
+ inv merge_hover,r12,r13
+ LEAVE_
+75: inv hover,r12,r13
  LEAVE_
 2: # drag = the paper follows the pointer; remember the speed for the flick
  sub ecx,[rip+dragx]
@@ -1966,7 +2125,11 @@ PROC on_up,48              # ecx, edx
  mov dword ptr [rip+drag],D_NONE
  inv ReleaseCapture
  call set_cursor
- cmp ebx,D_PAN
+ cmp ebx,D_PTHUMB
+ jb 2f
+ inv pan_up,ebx
+ jmp 8f
+2: cmp ebx,D_PAN
  jne 4f
  call now                  # flick: keep moving when released at speed
  subsd xmm0,[rip+dragt]
@@ -2068,15 +2231,23 @@ PROC on_timer              # inertia after a flick
  addsd xmm2,xmm4
  movapd xmm7,xmm2
  call view_changed
- ucomisd xmm7,[rip+c900]
- jb 2f
- cmp esi,[rip+scrollx]     # both axes blocked by the edge: stop
- jne 3f
- LEAVE_
-3: cmp edi,[rip+scrolly]
+ xor edx,edx
+ mov eax,[rip+scrollx]     # an axis that ran into its limit (or is locked) stops
+ cmp eax,esi
+ je 3f
+ mov [rip+velx],rdx
+ cvtsi2sd xmm0,eax
+ movsd [rip+fltx],xmm0
+3: mov eax,[rip+scrolly]
+ cmp eax,edi
  je 4f
-2: inv KillTimer,[rip+hwnd],1
-4: LEAVE_
+ mov [rip+vely],rdx
+ cvtsi2sd xmm0,eax
+ movsd [rip+flty],xmm0
+4: ucomisd xmm7,[rip+c900]
+ jae 5f
+ inv KillTimer,[rip+hwnd],1
+5: LEAVE_
 PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  LOC _pt,0
  mov ebx,ecx
@@ -2087,9 +2258,14 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  mov [rbp+_pt+4],r8d
  inv KillTimer,[rip+hwnd],1
  inv edit_end,1
+ inv ScreenToClient,[rip+hwnd],_pt
+ mov ecx,[rbp+_pt]
+ mov edx,ebx
+ call pan_wheel            # over the panel or the merge list
+ test eax,eax
+ jnz 9f
  test esi,8                # Ctrl: zoom at the pointer
  jz 3f
- inv ScreenToClient,[rip+hwnd],_pt
  mov eax,ebx
  neg eax
  cmovs eax,ebx
@@ -2119,7 +2295,7 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  mov ecx,[rip+curx]
  mov edx,[rip+cury]
  call hover
- LEAVE_
+9: LEAVE_
 PROC set_cursor
  mov edx,32512
  cmp dword ptr [rip+drag],D_PAN
@@ -2131,6 +2307,11 @@ PROC set_cursor
  jl 8f
  cmp dword ptr [rip+npages],0
  je 8f
+ cmp dword ptr [rip+mg_on],0
+ jne 8f
+ mov eax,[rip+curx]
+ cmp eax,[rip+viewx]
+ jl 8f
  mov eax,[rip+mode]
  cmp eax,M_HAND
  jne 3f
@@ -2146,6 +2327,13 @@ PROC set_cursor
  LEAVE_
 PROC on_key                # ecx = virtual key
  mov ebx,ecx
+ cmp dword ptr [rip+drag],D_PAGES
+ jne 12f
+ cmp ebx,27                # Esc drops the pages where they were
+ jne 9f
+ inv ReleaseCapture
+ jmp 9f
+12:
  inv GetKeyState,17
  xor esi,esi
  test ax,ax
@@ -2222,7 +2410,12 @@ PROC wndproc,0x120
  call on_paint
  jmp .Lwp_zero
 .Lwp_timer:
+ cmp edi,2
+ je .Lwp_auto
  call on_timer
+ jmp .Lwp_zero
+.Lwp_auto:
+ call pan_auto
  jmp .Lwp_zero
 .Lwp_rendered:
  call redraw
@@ -2231,7 +2424,7 @@ PROC wndproc,0x120
  inv edit_end,1
  jmp .Lwp_zero
 .Lwp_ldown:
- inv on_ldown,r13,r14
+ inv on_ldown,r13,r14,rdi
  jmp .Lwp_zero
 .Lwp_up:
  inv on_up,r13,r14
@@ -2239,11 +2432,16 @@ PROC wndproc,0x120
 .Lwp_mdown:
  cmp dword ptr [rip+npages],0
  je .Lwp_zero
+ cmp dword ptr [rip+mg_on],0
+ jne .Lwp_zero
+ cmp dword ptr [rip+drag],D_NONE
+ jne .Lwp_zero
  inv KillTimer,rbx,1
  inv edit_end,1
  inv pan_start,r13,r14
  jmp .Lwp_zero
 .Lwp_lost:                 # capture taken away
+ inv KillTimer,rbx,2
  mov dword ptr [rip+drag],D_NONE
  call redraw
  jmp .Lwp_zero
@@ -2299,19 +2497,15 @@ PROC wndproc,0x120
  call set_title
  jmp .Lwp_zero
 .Lwp_drop:
- inv DragQueryFileW,rdi,0,+dlgpath,1024
- inv DragFinish,rdi
  inv edit_end,1
- call confirm_discard
- test eax,eax
- jz .Lwp_zero
- inv open_path,+dlgpath
+ inv on_drop,rdi
  jmp .Lwp_zero
 .Lwp_dpi:
  movzx eax,di
  mov [rip+dpi],eax
  call make_fonts
  inv EnterCriticalSection,+g_lock
+ call set_view
  call relayout
  inv LeaveCriticalSection,+g_lock
  mov r8d,[r12]

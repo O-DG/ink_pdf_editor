@@ -193,6 +193,7 @@ k_\k: .asciz "\k"
 .set E_MEMORY,4
 .set E_ENCRYPT,5
 .set E_FONT,6
+.set E_READ,7
 .set T_EOF,0
 .set T_NUM,1
 .set T_NAME,2
@@ -207,3 +208,4 @@ k_\k: .asciz "\k"
 .set MAXOBJ,1048576
 .set MAXPAGES,65536
 .set HISTMAX,2048
+.set DOCRESERVE,0x200000000

@@ -76,6 +76,11 @@ sk_inkgs: .asciz "InkGS"
 sk_contents: .asciz "Contents"
  .byte 0
 sk_contres: .ascii "Contents\0Resources\0\0"
+sk_page: .ascii "Parent\0Resources\0MediaBox\0CropBox\0Rotate\0\0"
+sk_import: .ascii "Parent\0Resources\0MediaBox\0CropBox\0Rotate\0StructParents\0\0"
+sk_pages: .ascii "Count\0Kids\0Parent\0\0"
+sk_length: .ascii "Length\0\0"
+s_null: .asciz "null"
 sk_stream: .ascii "Length\0Filter\0DecodeParms\0\0"
 sk_streamres: .ascii "Length\0Filter\0DecodeParms\0Resources\0\0"
 sk_trailer: .ascii "Type\0Size\0W\0Index\0Filter\0DecodeParms\0Length\0Prev\0XRefStm\0\0"
@@ -164,6 +169,9 @@ buttons:
  BTN 1,46,0xE8E5,"열기"
  BTN 2,46,0xE74E,"저장"
  BTN 3,62,0xE792,"다른 이름"
+ BTN 61,46,0xE8C8,"병합"
+ BTN 0,11,0,""
+ BTN 60,46,0xE8A0,"페이지"
  BTN 0,11,0,""
  BTN 10,46,0xE7C2,"이동"
  BTN 11,46,0xE8D2,"텍스트"
@@ -192,7 +200,7 @@ keymap:                    # key | 0x100 ctrl | 0x200 shift, command
  .short 0x14F,1, 0x153,2, 0x353,3, 0x15A,20, 0x159,21, 0x35A,21
  .short 0x6B,31, 0xBB,31, 0x16B,31, 0x1BB,31, 0x6D,30, 0xBD,30, 0x16D,30, 0x1BD,30
  .short 0x30,32, 0x130,32, 0x60,32, 0x31,34, 0x131,34, 0x32,33, 0x132,33
- .short 0x56,10, 0x54,11, 0x50,12, 0x48,13, 0x1B,10
+ .short 0x56,10, 0x54,11, 0x50,12, 0x48,13, 0x1B,9, 0x0D,63, 0x14D,61, 0x73,60
  .short 0x21,50, 0x22,51, 0x24,52, 0x23,53, 0x26,54, 0x28,55, 0x25,56, 0x27,57, 0,0
  .p2align 1
 dlgfilter:
@@ -210,6 +218,8 @@ textsize: .long 14
 barh: .long 54
 gap: .long 12
 an_page: .long -1
+pan_on: .long 1
+pancur: .long -1
 
 # ---- zero-initialised storage ------------------------------------------------
 .bss
@@ -226,10 +236,61 @@ an_page: .long -1
  VAR wp
  VAR objtab
  VAR trailer
+ VAR txlist
  VAR prevxref
  VAR a_doc,32
  VAR a_tmp,32
  VAR curarena
+ VAR sw_docbuf
+ VAR sw_doclen
+ VAR sw_objtab
+ VAR sw_trailer
+ VAR sw_prevxref
+ VAR sw_a_doc,32
+ VAR sw_objmax,4
+ VAR sw_encrypted,4
+ VAR sw_xrefstm,4
+ VAR swapped,4
+ VAR src_buf
+ VAR src_tab
+ VAR im_map
+ VAR im_name
+ VAR leafs
+ VAR root_ptr
+ VAR im_qn,4
+ VAR leafn,4
+ VAR co_nodes,4
+ VAR root_num,4
+ VAR root_gen,4
+ VAR ordn,4
+ VAR segn,4
+ VAR ed_nmain,4
+ VAR ed_struct,4            # what do_edit / undo change: 1 page order, 2 also reset views
+ VAR need_as,4              # merged: the next save asks for a name
+ VAR hold,4
+ VAR viewx,4                # the pages are shown in [viewx, clientw)
+ VAR vieww,4
+ VAR pan_w,4
+ VAR pan_pad,4
+ VAR pan_cell,4
+ VAR th_w,4
+ VAR th_h,4
+ VAR pscroll,4
+ VAR pvis0,4
+ VAR pvis1,4
+ VAR panchor,4
+ VAR pgoto,4
+ VAR pdrop,4
+ VAR mg_on,4
+ VAR mg_n,4
+ VAR mg_scroll,4
+ VAR mg_drag,4
+ VAR mg_hot,4
+ VAR mg_x,4
+ VAR mg_w,4
+ VAR mg_y,4
+ VAR mg_b,4
+ VAR mg_rh,4
  VAR pg_attr,32
  VAR pg_ptr
  VAR fontlist
@@ -371,10 +432,15 @@ an_page: .long -1
  VAR tmppath,2080
  VAR dlgpath,2080
  VAR ringbuf,8192
- VAR slots,NSLOT*CSIZE
+ VAR slots,(NSLOT+NTHUMB)*CSIZE
  VAR gstack,64*GSIZE
  VAR hist,HISTMAX*24
- VAR txlist,64*16
+ VAR histk,HISTMAX          # 1 = this revision changed the page order
+ VAR psel,MAXPAGES
+ VAR ordlist,MAXPAGES*4
+ VAR segs,(MGMAX+4)*16
+ VAR mg_rows,MGMAX*8
+ VAR mselbuf,65536
  VAR tlit,65536
  VAR tdist,65536
  VAR strtmp,65600

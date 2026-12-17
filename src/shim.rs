@@ -7,8 +7,10 @@ core::arch::global_asm!(
     include_str!("pdf.s"),
     include_str!("text.s"),
     include_str!("edit.s"),
+    include_str!("merge.s"),
     include_str!("render.s"),
     include_str!("main.s"),
+    include_str!("panel.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),
     options(raw)

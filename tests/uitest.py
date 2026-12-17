@@ -11,7 +11,8 @@ u=C.windll.user32;g=C.windll.gdi32;u.SetProcessDpiAwarenessContext(C.c_void_p(-4
 for f in('GetDC','FindWindowExW','GetWindow','GetDlgItem','SendMessageW'): getattr(u,f).restype=C.c_void_p
 for f in('CreateCompatibleDC','CreateCompatibleBitmap','SelectObject'): getattr(g,f).restype=C.c_void_p
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE=os.path.join(ROOT,'build','inkpdf.exe')
+OUT=os.environ.get('INKPDF_OUT') or os.path.join(ROOT,'build')   # folder given to build.ps1 -OutDir
+EXE=os.path.join(OUT,'inkpdf.exe')
 class App:
     def __init__(s,pdf=None):
         s.p=subprocess.Popen([EXE]+([pdf] if pdf else [])); s.h=None
@@ -68,7 +69,7 @@ class App:
     def kill(s): s.p.kill()
 
 SYM={}
-for l in open(os.path.join(ROOT,'build','inkpdf.map')):
+for l in open(os.path.join(OUT,'inkpdf.map')):
     m=re.match(r'\s*[0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{16})',l)
     if m: SYM[m[1]]=int(m[2],16)&0xFFFFFFF
 def peek(a,name,fmt='<i'):
@@ -96,9 +97,15 @@ def test_pan():
     ok(moved(a,[(450,380),(550,460),(600,500)],hold=.3)==(150,120),'zoomed in: drag back')
     s=pos(a);a.drag([(600,600),(600,560),(600,520),(600,480),(600,440)],hold=0);time.sleep(2)
     ok(pos(a)[1]-s[1]>170,'flick keeps moving');e=pos(a);time.sleep(.3);ok(pos(a)==e,'and comes to rest')
+    a.cmd(32);x=pos(a)[0]                                    # whole page: it fits sideways
+    a.drag([(600,300),(500,300),(400,300),(250,300)],hold=0);time.sleep(.8)
+    ok(pos(a)[0]==x,'page fits: a sideways flick does not move it')
+    a.drag([(600,600),(520,560),(440,500),(360,420),(300,330)],hold=0);time.sleep(1.5)
+    ok(pos(a)[0]==x and pos(a)[1]>200,'page fits: a diagonal flick only scrolls down')
     for _ in range(14): a.wheel(-120,1,500,400)
     ok(peek(a,'zoom','<d')<.35,'ctrl+wheel zooms out')
-    ok(moved(a,[(500,400),(560,430),(620,460)],hold=.3)==(120,60),'zoomed out: drag moves the page')
+    ok(moved(a,[(500,400),(560,430),(620,460)],hold=0)==(0,0),'document fits: locked on both axes')
+    ok(abs(pos(a)[0]*2-(peek(a,'docw')-peek(a,'vieww')))<2,'and centred')
     a.kill()
 
 def edit(a,x,y,new,old=None):
@@ -109,7 +116,7 @@ def edit(a,x,y,new,old=None):
     ok(peek(a,'doclen','<Q')>n and not a.dialog(),'commit %r'%new)
 
 def test_edit(name):
-    print('---',name);f=P('edit_'+name);shutil.copy(P(name),f);a=App(f);a.cmd(11);n0=peek(a,'doclen','<Q');im0=a.shot()
+    print('---',name);f=P('edit_'+name);shutil.copy(P(name),f);a=App(f);a.cmd(60);a.cmd(11);n0=peek(a,'doclen','<Q');im0=a.shot()
     edit(a,350,150,'Edited 한글 World','Hello PDF World')
     edit(a,350,150,'다시 한글 편집','Edited 한글 World')
     edit(a,330,209,'Kerned line changed','Kerned text line')
@@ -130,7 +137,81 @@ def test_edit(name):
     src=open(P(name),'rb').read();out=open(f,'rb').read()
     ok(out.startswith(src),'original bytes untouched (incremental update)')
     check_pdf.load(f);check_pdf.fonts(f);ok(True,'strict xref check')
-    a=App(f);a.cmd(11);a.click(350,150);ok(a.gettext()=='다시 한글 편집','reopened file shows the edit');a.kill()
-test_pan();test_edit('a.pdf');test_edit('ax.pdf')
+    a=App(f);a.cmd(60);a.cmd(11);a.click(350,150);ok(a.gettext()=='다시 한글 편집','reopened file shows the edit');a.kill()
+
+k32=C.windll.kernel32;k32.GlobalAlloc.restype=C.c_void_p;k32.GlobalLock.restype=C.c_void_p
+def drop(a,names,x,y):
+    b=struct.pack('<IiiII',20,x,y,0,1)+''.join(P(f)+'\0' for f in names).encode('utf-16le')+b'\0\0'
+    h=C.c_void_p(k32.GlobalAlloc(0x2042,len(b)));C.memmove(k32.GlobalLock(h),b,len(b));k32.GlobalUnlock(h)
+    u.PostMessageW(a.h,0x233,h,C.c_void_p(0));time.sleep(1.2);a.alive()
+def save(a,name):
+    """The program's own save, without the name dialog a merge asks for"""
+    n=peek(a,'doclen','<Q');b=C.create_string_buffer(n)
+    k32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(peek(a,'docbuf','<Q')),b,C.c_size_t(n),None)
+    open(P(name),'wb').write(b.raw);return P(name)
+def text(path):
+    """First string shown on every page, in page order"""
+    O,_=check_pdf.objects(path);d,X,_,_=check_pdf.load(path);r=[]
+    for n,v,inh in check_pdf.pages(path):
+        m=re.search(rb'/Contents\s*\[?\s*(\d+)',v)
+        s=re.search(rb'\(((?:\\.|[^\\)])*)\)',check_pdf.stream(d,X[int(m[1])][1],X)) if m else None
+        r.append(s[1].decode('latin1') if s else '')
+    return r
+def cell(a,i): return peek(a,'barh')+peek(a,'pan_pad')+i*peek(a,'pan_cell')-peek(a,'pscroll')
+def close_box(a):
+    for h,_ in a.dialog(): u.PostMessageW(W.HWND(h),0x10,0,0)
+    time.sleep(.4)
+
+def test_panel():
+    print('--- panel');a=App(P('many.pdf'));w=peek(a,'viewx');p=lambda i:['Page %d'%(k+1) for k in i]
+    ok(w>0 and peek(a,'vieww')==peek(a,'clientw')-w,'panel is shown')
+    a.click(80,cell(a,2)+70);ok(peek(a,'curpage')==2,'click jumps to the page')
+    a.wheel(-1200,0,80,400);ok(peek(a,'pscroll')>500 and peek(a,'curpage')==2,'wheel over the panel scrolls only the panel')
+    a.cmd(53);ok(peek(a,'pvis1')==39,'panel follows the view');a.cmd(52)
+    a.drag([(80,cell(a,2)+70),(80,cell(a,2)+40),(80,cell(a,1)),(80,cell(a,0)+5)]);order=[2,0,1]+list(range(3,40))
+    ok(text(save(a,'p.pdf'))==p(order),'drag and drop moves a page')
+    a.post(0x201,1,a.xy(80,cell(a,1)+70));a.post(0x202,0,a.xy(80,cell(a,1)+70),.3)
+    a.post(0x201,5,a.xy(80,cell(a,2)+70));a.post(0x202,0,a.xy(80,cell(a,2)+70),.3)
+    a.drag([(80,cell(a,1)+70),(80,cell(a,2)+70),(80,cell(a,4)-8)]);order=[2,3,0,1]+list(range(4,40))
+    ok(text(save(a,'p.pdf'))==p(order),'shift selection moves as a block')
+    n=peek(a,'hist_i');a.post(0x201,1,a.xy(80,cell(a,0)+70));a.post(0x200,1,a.xy(80,cell(a,2)));a.post(0x100,27,0,.3);a.post(0x202,0,a.xy(80,cell(a,2)))
+    ok(peek(a,'hist_i')==n and peek(a,'drag')==0,'Esc cancels a drag')
+    a.drag([(80,cell(a,0)+70),(80,cell(a,1)+60),(700,cell(a,1)+60)]);ok(peek(a,'hist_i')==n,'dropping outside the panel changes nothing')
+    a.post(0x201,1,a.xy(80,cell(a,0)+70));a.post(0x200,1,a.xy(80,400));a.post(0x200,1,a.xy(80,peek(a,'clienth')-5),1.2);ok(peek(a,'pscroll')>300,'holding at the edge scrolls')
+    a.post(0x100,27,0,.3);a.cmd(20);a.cmd(20);ok(text(save(a,'p.pdf'))==p(range(40)) and '*' not in a.title(),'undo restores the order')
+    a.cmd(21);a.cmd(21);ok(text(save(a,'p.pdf'))==p(order),'redo')
+    a.cmd(60);ok(peek(a,'viewx')==0,'panel can be hidden');a.cmd(60);ok(peek(a,'viewx')==w,'and shown');a.kill()
+
+A=['Hello PDF World','Rotated page text',''];T=['Tree A','Tree A',r'Tree \(5 0 R\) B',r'Tree \(5 0 R\) B']
+def test_tree():
+    print('--- nested page tree');a=App(P('tree.pdf'));a.drag([(80,cell(a,3)+70),(80,cell(a,2)),(80,cell(a,0)+2)])
+    r=check_pdf.pages(save(a,'t.pdf'));g=lambda i,k:r[i][2].get(k)
+    ok([g(i,b'MediaBox') for i in range(4)]==[b'[0 0 300 300]']+[b'[0 0 500 700]']*3 and g(0,b'CropBox')==b'[0 0 300 200]' and [g(i,b'Rotate') for i in range(4)]==[None,b'90',b'0',None],'inherited attributes survive')
+    a.kill()
+def test_merge():
+    print('--- merge');a=App(P('a.pdf'));b=save(a,'b.pdf');a.kill();shutil.copy(P('a.pdf'),P('b.pdf'));a=App(P('b.pdf'))
+    drop(a,['tree.pdf','ax.pdf'],80,cell(a,1)-6);ok(peek(a,'npages')==10 and not a.dialog(),'files dropped on the panel are inserted')
+    f=save(a,'m.pdf');ok(text(f)==A[:1]+T+A+A[1:],'at the drop position')
+    r=check_pdf.pages(f);g=lambda i,k:r[i][2].get(k)
+    ok([g(i,b'Rotate') for i in range(1,5)]==[b'90',b'0',b'0',b'0'] and g(4,b'CropBox')==b'[0 0 300 200]' and g(3,b'MediaBox')==b'[0 0 500 700]','attributes of merged pages')
+    O,_=check_pdf.objects(f);l=[v for v in O.values() if b'/Link' in v]
+    ok(len(l)==1 and b'/Dest[%d 0 R/Fit]'%r[4][0] in l[0] and b'/P %d 0 R'%r[3][0] in l[0] and b'/Missing null' in l[0],'links point to the merged pages')
+    ok(sum(b'/Type/Catalog' in v for v in O.values())==1 and sum(b'/Kids' in v for v in O.values())==1,'catalog and tree nodes are not copied')
+    a.cmd(60);a.cmd(11);a.cmd(52);edit(a,350,150,'After merge 병합','Hello PDF World');check_pdf.pages(save(a,'m.pdf'))
+    a.cmd(20);a.cmd(20);ok(peek(a,'npages')==3,'undo');a.cmd(21);ok(peek(a,'npages')==10,'redo')
+    a.cmd(2);ok(len(a.dialog())>0,'saving a merged document asks for a name');a.kill();ok(open(P('b.pdf'),'rb').read()==open(P('a.pdf'),'rb').read(),'the opened file is untouched')
+    print('--- merge list');a=App();drop(a,['a.pdf','tree.pdf','many.pdf'],500,400);ok(peek(a,'mg_on')==1 and peek(a,'mg_n')==3,'several files open the list')
+    y=lambda i:peek(a,'mg_y')+i*peek(a,'mg_rh')+15;x=peek(a,'mg_x')+100
+    a.drag([(x,y(0)),(x,y(1)),(x,y(2))]);a.drag([(x,y(1)),(x,y(0))]);a.cmd(63,1.5)      # tree many a -> many tree a
+    ok(text(save(a,'m.pdf'))==['Page %d'%(i+1) for i in range(40)]+T+A,'result follows the order of the list')
+    a.cmd(20);ok(peek(a,'npages')==40,'undo leaves the first file');a.kill()
+    a=App(P('a.pdf'));drop(a,['many.pdf','ax.pdf'],500,400);ok(peek(a,'mg_n')==3,'the open document is part of the list')
+    a.click(peek(a,'mg_x')+peek(a,'mg_w')-15,y(1));ok(peek(a,'mg_n')==2,'remove mark');a.click(peek(a,'mg_x')+peek(a,'mg_w')-15,y(0));ok(peek(a,'mg_n')==2,'not for the open document')
+    a.drag([(x,y(0)),(x,y(1))]);a.post(0x100,13,0,1.5);ok(text(save(a,'m.pdf'))==A+A,'Enter merges');a.kill()
+    for bad in('locked.pdf','broken.pdf','missing.pdf'):
+        a=App(P('a.pdf'));n=peek(a,'doclen','<Q');drop(a,[bad],80,cell(a,1));m=a.dialog()
+        ok(len(m)==1 and (bad in m[0][1] or bad=='missing.pdf'),'%s is refused: %r'%(bad,m and m[0][1]));close_box(a)
+        ok(peek(a,'doclen','<Q')==n and peek(a,'npages')==3,'document unchanged');drop(a,['ax.pdf'],80,cell(a,0)+2);ok(peek(a,'npages')==6,'and still usable');a.kill()
+test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge()
 shutil.rmtree(tmp,ignore_errors=True)
 print('FAILED: %d'%fails if fails else 'all passed');sys.exit(bool(fails))

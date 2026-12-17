@@ -1,9 +1,10 @@
 # Builds build\inkpdf.exe.
 # Needs only a Rust toolchain for x86_64-pc-windows-gnu: rustc is used as the
 # driver of its built-in LLVM assembler, and its bundled lld as the linker.
+param([string]$OutDir)   # default: build\
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$out = Join-Path $root 'build'
+$out = if ($OutDir) { $OutDir } else { Join-Path $root 'build' }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $target = 'x86_64-pc-windows-gnu'

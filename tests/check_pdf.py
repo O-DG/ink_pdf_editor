@@ -50,6 +50,36 @@ def fonts(path):
             f=int(re.search(rb'/FontFile2 (\d+)',d[o:o+500])[1]);t=stream(d,X[f][1],X);F=TTFont(io.BytesIO(t),checkChecksums=2)
             for gn in F.getGlyphOrder(): F['glyf'][gn].getCoordinates(F['glyf'])
             print('  subset font ok: %d bytes, %d glyphs, tables %s'%(len(t),len(F.getGlyphOrder()),F.keys()))
+def objects(path):
+    """number -> bytes of every live object"""
+    d,X,tr,s=load(path);out={}
+    for n,(ty,o,g) in X.items():
+        if ty==1: m=re.compile(rb'%d %d obj\s*'%(n,g)).match(d,o);out[n]=d[m.end():d.index(b'endobj',o)].strip()
+    for n,(ty,o,g) in X.items():
+        if ty==2:
+            c=stream(d,X[o][1],X);h=out[o];f=int(re.search(rb'/First (\d+)',h)[1]);v=[int(x) for x in c[:f].split()]
+            q=v[1::2]+[len(c)-f];out[n]=c[f+q[g]:f+q[g+1]].strip()
+    return out,tr
+def pages(path):
+    """Walks the page tree strictly; returns [(number, dictionary with inherited attributes)]"""
+    O,tr=objects(path);res=[]
+    def walk(n,parent,inh):
+        v=O[n];inh=dict(inh)
+        for k in (b'Resources',b'MediaBox',b'CropBox',b'Rotate'):
+            m=re.search(rb'/'+k+rb'\s*(\[[^\]]*\]|\d+ 0 R|-?\d+|<<)',v)
+            if m: inh[k]=m[1]
+        if parent: assert int(re.search(rb'/Parent (\d+) ',v)[1])==parent,('parent',n)
+        m=re.search(rb'/Kids\s*\[([^\]]*)\]',v)
+        if not m: assert b'/Page' in v;res.append((n,v,inh));return 1
+        c=sum(walk(int(k),n,inh) for k in re.findall(rb'(\d+) 0 R',m[1]))
+        assert c==int(re.search(rb'/Count (\d+)',v)[1]),('count',n);return c
+    walk(int(re.search(rb'/Pages (\d+)',O[int(re.search(rb'/Root (\d+)',tr)[1])])[1]),0,{})
+    for n,v in O.items():                       # no dangling references
+        h=v[:v.index(b'stream')] if b'stream' in v else v
+        h=re.sub(rb'\((?:\\.|[^\\)])*\)',b'',h)
+        if b'/Missing' in h: continue
+        for k in re.findall(rb'(\d+) 0 R\b',h): assert int(k) in O,('dangling',n,k)
+    return res
 if __name__=='__main__':
     for p in sys.argv[1:]:
         d,X,tr,s=load(p);print(p,len(d),'bytes',len(X),'objs',s,'xref sections OK');fonts(p)

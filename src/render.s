@@ -8,8 +8,9 @@
 #    detail = just the visible part of a page at full resolution
 # ============================================================================
 .set NSLOT,32
+.set NTHUMB,96             # slots behind the first NSLOT hold panel thumbnails
 .set C_PAGE,0              # -1 = free
-.set C_KIND,4              # 0 base, 1 detail
+.set C_KIND,4              # 0 base, 1 detail, 2 thumbnail
 .set C_GEN,8
 .set C_W,12                # full page width in pixels this was rendered for
 .set C_X,16
@@ -45,7 +46,7 @@ PROC render_init
  inv CreateEventW,0,0,0,0
  mov [rip+ev_async],rax
  lea rdi,[rip+slots]
- mov ecx,NSLOT
+ mov ecx,NSLOT+NTHUMB
 2: mov dword ptr [rdi+C_PAGE],-1
  add rdi,CSIZE
  dec ecx
@@ -228,15 +229,40 @@ page_xy:
  sub r8d,eax
  sar r8d,1
  sub r8d,[rip+scrollx]
+ add r8d,[rip+viewx]
  mov rcx,[rip+pgy]
  mov r9d,[rcx+rbx*4]
  sub r9d,[rip+scrolly]
  add r9d,[rip+barh]
  ret
+# thumb_px: ebx = page -> eax = width, edx = height of its thumbnail
+thumb_px:
+ mov rcx,[rip+pgw]
+ cvtss2sd xmm1,dword ptr [rcx+rbx*4]
+ mov rcx,[rip+pgh]
+ cvtss2sd xmm2,dword ptr [rcx+rbx*4]
+ cvtsi2sd xmm0,dword ptr [rip+th_w]
+ divsd xmm0,xmm1
+ cvtsi2sd xmm3,dword ptr [rip+th_h]
+ divsd xmm3,xmm2
+ minsd xmm0,xmm3
+ mulsd xmm1,xmm0
+ mulsd xmm2,xmm0
+ cvtsd2si eax,xmm1
+ cvtsd2si edx,xmm2
+ cmp eax,1
+ adc eax,0
+ cmp edx,1
+ adc edx,0
+ ret
 # slot_find: ebx = page, ecx = kind -> rax = slot or 0
 slot_find:
  lea rax,[rip+slots]
  mov r8d,NSLOT
+ cmp ecx,2
+ jne 2f
+ add rax,NSLOT*CSIZE
+ mov r8d,NTHUMB
 2: cmp [rax+C_PAGE],ebx
  jne 3f
  cmp [rax+C_KIND],ecx
@@ -278,6 +304,8 @@ PROC pick_job,48
  je .Lpj_ret
  cmp dword ptr [rip+npages],0
  je .Lpj_ret
+ cmp dword ptr [rip+hold],0
+ jne .Lpj_ret
  mov eax,[rip+docgen]
  mov [rip+j_gen],eax
  mov r13d,[rip+vis0]
@@ -306,7 +334,7 @@ PROC pick_job,48
  mov [rbp+_x],r8d
  mov [rbp+_y],r9d
  # visible part of the page in page pixels
- xor esi,esi
+ mov esi,[rip+viewx]
  sub esi,r8d
  xor eax,eax
  test esi,esi
@@ -381,7 +409,21 @@ PROC pick_job,48
  jmp .Lpj_ret
 45: inc ebx
  jmp 4b
-5: # pass 3: prefetch the neighbours while memory is cheap
+5: # pass 3: thumbnails in the panel
+ cmp dword ptr [rip+viewx],0
+ je 52f
+ mov ebx,[rip+pvis0]
+51: cmp ebx,[rip+pvis1]
+ jg 52f
+ cmp ebx,[rip+npages]
+ jae 52f
+ call thumb_px
+ mov r15d,2
+ call .Lpj_check
+ jnz .Lpj_ret
+ inc ebx
+ jmp 51b
+52: # pass 4: prefetch the neighbours while memory is cheap
  cmp qword ptr [rip+cachebytes],30000000
  ja .Lpj_ret
  lea ebx,[r14+1]
@@ -400,9 +442,11 @@ PROC pick_job,48
 .Lpj_base:                 # queue the base bitmap of page ebx if missing/stale
  call page_px
  call base_w
+ xor r15d,r15d
+.Lpj_check:                # r15d = kind, eax, edx = wanted size
  mov esi,eax
  mov edi,edx
- xor ecx,ecx
+ mov ecx,r15d
  call slot_find
  test rax,rax
  jz 8f
@@ -414,7 +458,7 @@ PROC pick_job,48
  xor eax,eax
  ret
 8: mov [rip+j_page],ebx
- mov dword ptr [rip+j_kind],0
+ mov [rip+j_kind],r15d
  xor eax,eax
  mov [rip+j_x],eax
  mov [rip+j_y],eax
@@ -489,7 +533,14 @@ PROC do_render,80
  call release
  .endr
  inv EnterCriticalSection,+g_lock
- call .Ldr_slot
+ mov eax,[rip+j_gen]
+ cmp eax,[rip+docgen]
+ je 3f
+ cmp qword ptr [rbp+_hg],0  # the document changed meanwhile: not wanted any more
+ je 5f
+ inv GlobalFree,[rbp+_hg]
+ jmp 5f
+3: call .Ldr_slot
  # rbx = slot to fill; failures are cached as empty slots so they are not retried
  mov eax,[rip+j_page]
  mov [rbx+C_PAGE],eax
@@ -511,6 +562,9 @@ PROC do_render,80
  mov rcx,[rbp+_hg]
  mov [rbx+C_HMEM],rcx
  inv GlobalSize,rcx
+ xor ecx,ecx
+ cmp dword ptr [rip+j_kind],2 # thumbnails have their own budget
+ cmove rax,rcx
  mov [rbx+C_SIZE],rax
  add [rip+cachebytes],rax
  inv GlobalLock,[rbp+_hg]
@@ -538,6 +592,8 @@ PROC do_render,80
  call slot_find
  test rax,rax
  jnz 7f
+ cmp dword ptr [rip+j_kind],2
+ je .Ldr_thumb
  lea rdx,[rip+slots]
  mov ecx,NSLOT
  xor eax,eax
@@ -579,7 +635,27 @@ PROC do_render,80
 8: mov rbx,rax
  ret
 7: mov rbx,rax
- # fall through: release the old contents
+ jmp slot_free
+.Ldr_thumb:                # a free one, or the LRU that is out of sight
+ lea rdx,[rip+slots+NSLOT*CSIZE]
+ mov rax,rdx
+ mov ecx,NTHUMB
+ or r8d,-1
+2: mov r9d,[rdx+C_PAGE]
+ cmp r9d,-1
+ je 65b
+ cmp r9d,[rip+pvis0]
+ jl 3f
+ cmp r9d,[rip+pvis1]
+ jle 4f
+3: cmp [rdx+C_USE],r8d
+ jae 4f
+ mov r8d,[rdx+C_USE]
+ mov rax,rdx
+4: add rdx,CSIZE
+ dec ecx
+ jnz 2b
+ jmp 7b
 slot_free:                 # rbx = slot
  sub rsp,40
  mov rcx,[rbx+C_HMEM]
@@ -599,9 +675,37 @@ slot_free:                 # rbx = slot
  ret
 PROC slots_clear           # drop everything (a different document was opened)
  lea rbx,[rip+slots]
- mov esi,NSLOT
+ mov esi,NSLOT+NTHUMB
 2: call slot_free
  add rbx,CSIZE
+ dec esi
+ jnz 2b
+ LEAVE_
+
+# slots_perm: the page order changed to [ordlist]; move the bitmaps along
+PROC slots_perm
+ lea rbx,[rip+slots]
+ mov esi,NSLOT+NTHUMB
+ lea rdi,[rip+ordlist]
+2: mov eax,[rbx+C_PAGE]
+ cmp eax,-1
+ je 5f
+ xor ecx,ecx
+3: cmp ecx,[rip+ordn]
+ jae 4f
+ cmp [rdi+rcx*4],eax
+ je 45f
+ inc ecx
+ jmp 3b
+4: call slot_free
+ jmp 5f
+45: mov [rbx+C_PAGE],ecx
+ mov eax,[rip+docgen]      # still up to date if it was before
+ dec eax
+ cmp [rbx+C_GEN],eax
+ jne 5f
+ inc dword ptr [rbx+C_GEN]
+5: add rbx,CSIZE
  dec esi
  jnz 2b
  LEAVE_

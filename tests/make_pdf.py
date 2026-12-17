@@ -35,6 +35,31 @@ o={1:b'<</Type/Catalog/Pages 2 0 R>>',2:b'<</Type/Pages/Kids[3 0 R 4 0 R 9 0 R]/
 8:st(b'/Type/XObject/Subtype/Form/BBox[0 0 400 60]/Resources 5 0 R',b'BT /F2 16 Tf 10 20 Td (Inside a form object) Tj ET',''),
 9:b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]>>',10:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>',11:b'<</Type/Font/Subtype/Type1/BaseFont/Times-Bold>>'}
 
+# nested page tree: inherited attributes, a link between pages, /P back references,
+# an indirect stream length and nodes that must not be copied by a merge
+tree={1:b'<</Type/Catalog/Pages 2 0 R/Outlines 20 0 R>>',
+2:b'<</Type/Pages/Count 4/Kids[3 0 R 4 0 R 5 0 R]/MediaBox[0 0 500 700]/Resources 12 0 R>>',
+3:b'<</Type/Pages/Parent 2 0 R/Count 2/Kids[6 0 R 7 0 R]/Rotate 90>>',4:b'<</Type/Page/Parent 2 0 R/Contents 10 0 R/Annots[13 0 R]>>',
+5:b'<</Type/Pages/Parent 2 0 R/Count 1/Kids[8 0 R]/MediaBox[0 0 300 300]/CropBox[0 0 300 200]>>',
+6:b'<</Type/Page/Parent 3 0 R/Contents 9 0 R>>',7:b'<</Type/Page/Parent 3 0 R/Rotate 0/Contents 9 0 R>>',8:b'<</Type/Page/Parent 5 0 R/Contents 10 0 R>>',
+9:b'<</Length 11 0 R>>\nstream\nBT /F1 30 Tf 50 100 Td (Tree A) Tj ET\nendstream',10:st(b'',b'BT /F1 30 Tf 50 100 Td (Tree \\(5 0 R\\) B) Tj ET'),11:b'37',
+12:b'<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>',
+13:b'<</Type/Annot/Subtype/Link/Rect[50 90 250 140]/Border[0 0 2]/P 4 0 R/Dest[8 0 R/Fit]/Missing 99 0 R>>',20:b'<</Type/Outlines>>'}
+
+def many(n):
+    d={1:b'<</Type/Catalog/Pages 2 0 R>>',3:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'}
+    for i in range(n):
+        d[4+2*i]=b'<</Type/Page/Parent 2 0 R/Contents %d 0 R>>'%(5+2*i)
+        d[5+2*i]=st(b'',b'BT /F1 60 Tf 60 400 Td (Page %d) Tj ET'%(i+1))
+    d[2]=b'<</Type/Pages/Count %d/MediaBox[0 0 400 600]/Resources<</Font<</F1 3 0 R>>>>/Kids[%s]>>'%(n,b' '.join(b'%d 0 R'%(4+2*i) for i in range(n)))
+    return d
+
 def make(folder):
-    build(o, os.path.join(folder, 'a.pdf'))
-    build(o, os.path.join(folder, 'ax.pdf'), xs=True)
+    p=lambda n: os.path.join(folder, n)
+    build(o, p('a.pdf'))
+    build(o, p('ax.pdf'), xs=True)
+    build(tree, p('tree.pdf'))
+    build(many(40), p('many.pdf'), xs=True)
+    d=open(p('a.pdf'),'rb').read()
+    open(p('locked.pdf'),'wb').write(d.replace(b'/Root 1 0 R',b'/Root 1 0 R/Encrypt<</Filter/Standard/V 1/R 2/P -4>>'))
+    open(p('broken.pdf'),'wb').write(d[:300])
