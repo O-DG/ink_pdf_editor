@@ -19,8 +19,9 @@ $sha = (Get-FileHash "$dist\InkPdfSetup.exe" -Algorithm SHA256).Hash.ToLower()
 "version $ver  sha256 $sha"
 if ($DryRun) { return }
 
-& gh release view "v$ver" -R $repo 2>$null | Out-Null
-if ($LASTEXITCODE -eq 0) { throw "release v$ver already exists: raise the version in src\version.s" }
+$tags = & gh release list -R $repo --json tagName -q '.[].tagName'
+if ($LASTEXITCODE) { throw 'gh cannot list the releases' }
+if ($tags -contains "v$ver") { throw "release v$ver already exists: raise the version in src\version.s" }
 $notes = @"
 INK PDF $ver
 
