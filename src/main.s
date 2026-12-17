@@ -14,6 +14,7 @@
 .set D_PRESS,6
 .set D_PAGES,7
 .set D_ROW,8               # merge list
+.set D_BAR,9               # toolbar held: click or swipe
 
 .globl start
 PROC start,128
@@ -225,6 +226,7 @@ PROC make_fonts
  mov [rip+th_w],ecx
  SCALE ecx,146
  mov [rip+th_h],ecx
+ call bar_layout
  LEAVE_
 
 # ---- layout and navigation -----------------------------------------------------------
@@ -1427,11 +1429,11 @@ PROC bar_hit
  jge 9f
  lea rbx,[rip+buttons]
  SCALE esi,6
+ sub esi,[rip+tb_scroll]
 2: movzx edi,word ptr [rbx]
  cmp edi,0xFFFF
  je 8f
- movzx eax,word ptr [rbx+2]
- call sc
+ call bw
  add esi,eax
  cmp r12d,esi
  jl 3f
@@ -1453,7 +1455,10 @@ PROC draw_bar,64           # rcx = dc
  LOC _rc,0
  LOC _r2,16
  LOC _col,32
+ LOC _tipb,40
+ LOC _tipx,48
  mov r12,rcx
+ mov qword ptr [rbp+_tipb],0
  xor eax,eax
  mov [rbp+_rc],rax
  mov eax,[rip+clientw]
@@ -1467,16 +1472,22 @@ PROC draw_bar,64           # rcx = dc
  inv fill,r12,_rc,0xDDD9D6
  lea rbx,[rip+buttons]
  SCALE r13d,6
+ sub r13d,[rip+tb_scroll]
 .Lbar_next:
  movzx edi,word ptr [rbx]
  cmp edi,0xFFFF
  je .Lbar_right
- movzx eax,word ptr [rbx+2]
- call sc
+ call bw
  mov esi,eax               # width
  mov [rbp+_rc],r13d
  add r13d,esi
  mov [rbp+_rc+8],r13d
+ cmp edi,[rip+hotbtn]      # remember it for the tip
+ jne 15f
+ mov [rbp+_tipb],rbx
+ mov eax,[rbp+_rc]
+ mov [rbp+_tipx],eax
+15:
  SCALE ecx,4
  mov [rbp+_rc+4],ecx
  mov eax,[rip+barh]
@@ -1582,12 +1593,16 @@ PROC draw_bar,64           # rcx = dc
  mov [rbp+_r2],rax
  mov rax,[rbp+_rc+8]
  mov [rbp+_r2+8],rax
- cmp byte ptr [rbx+8],0    # icon only: centre it
+ cmp dword ptr [rip+tb_compact],0 # icon only: centre it
+ jne 65f
+ cmp byte ptr [rbx+8],0
  je 65f
  SCALE ecx,30
  mov [rbp+_r2+12],ecx
 65: lea rdx,[rbx+4]
  inv DrawTextW,r12,rdx,1,_r2,0x25
+ cmp dword ptr [rip+tb_compact],0
+ jne .Lbar_skip
  cmp byte ptr [rbx+8],0
  je .Lbar_skip
  inv SelectObject,r12,[rip+font_ui]
@@ -1608,7 +1623,11 @@ PROC draw_bar,64           # rcx = dc
  jmp .Lbar_next
 .Lbar_right:
  cmp dword ptr [rip+npages],0
- je 9f
+ je 8f
+ SCALE ecx,116             # no room left for the counter: leave it out
+ add ecx,r13d
+ cmp ecx,[rip+clientw]
+ jg 8f
  STR rcx,"%u / %u  ·  %u%%"
  call u8w
  mov rdx,rax
@@ -1630,7 +1649,281 @@ PROC draw_bar,64           # rcx = dc
  inv SelectObject,r12,[rip+font_ui]
  inv SetTextColor,r12,0x6A625C
  inv DrawTextW,r12,+statbuf,~0,_rc,0x26
+8: cmp dword ptr [rip+tb_scroll],0 # arrows where buttons are hidden
+ jle 82f
+ xor ecx,ecx
+ mov edx,0xE76B
+ call .Lbar_arrow
+82: mov eax,[rip+tb_total]
+ sub eax,[rip+tb_scroll]
+ cmp eax,[rip+clientw]
+ jle 83f
+ SCALE ecx,18
+ neg ecx
+ add ecx,[rip+clientw]
+ mov edx,0xE76C
+ call .Lbar_arrow
+83: mov rbx,[rbp+_tipb]    # icons only: the name of the button under the pointer
+ test rbx,rbx
+ jz 9f
+ cmp dword ptr [rip+tb_compact],0
+ je 9f
+ cmp byte ptr [rbx+8],0
+ je 9f
+ cmp dword ptr [rip+drag],D_NONE
+ jne 9f
+ lea rcx,[rbx+8]
+ call u8w
+ mov rsi,rax
+ inv SelectObject,r12,[rip+font_ui]
+ xor eax,eax
+ mov [rbp+_rc],rax
+ mov [rbp+_rc+8],rax
+ inv DrawTextW,r12,rsi,~0,_rc,0x420 # measure
+ mov r13d,[rbp+_rc+8]
+ mov r14d,[rbp+_rc+12]
+ SCALE ecx,7
+ lea r13d,[r13+rcx*2]
+ SCALE ecx,3
+ lea r14d,[r14+rcx*2]
+ SCALE r8d,2
+ mov edx,[rip+clientw]
+ sub edx,r13d
+ sub edx,r8d
+ mov eax,[rbp+_tipx]
+ cmp eax,edx
+ jle 84f
+ mov eax,edx
+84: cmp eax,r8d
+ jge 85f
+ mov eax,r8d
+85: mov [rbp+_rc],eax
+ add eax,r13d
+ mov [rbp+_rc+8],eax
+ SCALE ecx,4
+ add ecx,[rip+barh]
+ mov [rbp+_rc+4],ecx
+ add ecx,r14d
+ mov [rbp+_rc+12],ecx
+ inv fill,r12,_rc,0x3A3430
+ inv SetTextColor,r12,0xFFFFFF
+ inv DrawTextW,r12,rsi,~0,_rc,0x25
 9: LEAVE_
+.Lbar_arrow:               # ecx = left edge, edx = glyph: white strip with a chevron
+ push rbx
+ sub rsp,48                 # DrawTextW takes a fifth argument
+ mov [rbp+_col],edx
+ mov [rbp+_rc],ecx
+ SCALE eax,18
+ add eax,ecx
+ mov [rbp+_rc+8],eax
+ mov dword ptr [rbp+_rc+4],0
+ mov eax,[rip+barh]
+ dec eax
+ mov [rbp+_rc+12],eax
+ inv fill,r12,_rc,0xFFFFFF
+ inv SelectObject,r12,[rip+font_ico]
+ inv SetTextColor,r12,0x8A827C
+ inv DrawTextW,r12,_col,1,_rc,0x25
+ add rsp,48
+ pop rbx
+ ret
+
+# ---- responsive toolbar ---------------------------------------------------------------
+# When the buttons and the page counter do not fit, the bar gets lower and shows icons
+# only (the name appears as a tip under the pointer). What still does not fit can be
+# swiped sideways with inertia, or moved with the wheel over the bar.
+bw:                        # rbx = button -> eax = its width in pixels
+ movzx eax,word ptr [rbx+2]
+ cmp dword ptr [rip+tb_compact],0
+ je 3f
+ sub eax,4                 # colours and sizes: a little narrower
+ cmp word ptr [rbx],0
+ jne 2f
+ mov eax,7                 # separator
+2: cmp byte ptr [rbx+8],0
+ je 3f
+ mov eax,34                # labelled button: the icon alone
+3: jmp sc
+bar_width:                 # eax = width of all buttons with the margins, in pixels
+ push rbx
+ push rsi
+ SCALE esi,12
+ lea rbx,[rip+buttons]
+2: cmp word ptr [rbx],0xFFFF
+ je 3f
+ call bw
+ add esi,eax
+ add rbx,32
+ jmp 2b
+3: mov eax,esi
+ pop rsi
+ pop rbx
+ ret
+bar_clamp:                 # keeps [tb_scroll] in 0 .. hidden part
+ mov eax,[rip+tb_total]
+ sub eax,[rip+clientw]
+ jg 2f
+ xor eax,eax
+2: cmp [rip+tb_scroll],eax
+ jle 3f
+ mov [rip+tb_scroll],eax
+3: cmp dword ptr [rip+tb_scroll],0
+ jge 4f
+ mov dword ptr [rip+tb_scroll],0
+4: ret
+PROC bar_layout            # the bar for the current window width
+ mov dword ptr [rip+tb_compact],0
+ call bar_width
+ mov ebx,eax
+ SCALE ecx,130             # room for "page / pages  ·  zoom"
+ add ebx,ecx
+ SCALE ecx,54
+ cmp ebx,[rip+clientw]
+ jle 2f
+ mov dword ptr [rip+tb_compact],1
+ SCALE ecx,40
+2: mov [rip+barh],ecx
+ call bar_width
+ mov [rip+tb_total],eax
+ call bar_clamp
+ LEAVE_
+PROC bar_down              # ecx, edx = pointer pressed in the bar
+ mov r12d,ecx
+ mov r13d,edx
+ mov eax,[rip+tb_total]
+ cmp eax,[rip+clientw]
+ jg 2f
+ inv bar_hit,r12,r13       # everything visible: act at once
+ test eax,eax
+ jz 9f
+ inv command,eax
+ LEAVE_
+2: inv KillTimer,[rip+hwnd],3 # it may slide: a click is decided when released
+ mov [rip+dragx],r12d
+ mov [rip+tb_x0],r12d
+ mov [rip+tb_y0],r13d
+ mov dword ptr [rip+tb_moved],0
+ xor eax,eax
+ mov [rip+tb_v],rax
+ call now
+ movsd [rip+tb_t],xmm0
+ mov dword ptr [rip+drag],D_BAR
+ inv SetCapture,[rip+hwnd]
+9: LEAVE_
+PROC bar_drag              # ecx = pointer x while the bar is held
+ mov r12d,ecx
+ cmp dword ptr [rip+tb_moved],0
+ jne 2f
+ mov eax,ecx
+ sub eax,[rip+tb_x0]
+ cdq
+ xor eax,edx
+ sub eax,edx
+ mov ebx,eax
+ SCALE ecx,5
+ cmp ebx,ecx
+ jl 9f                     # still a click
+ mov dword ptr [rip+tb_moved],1
+ mov dword ptr [rip+hotbtn],0
+2: mov esi,r12d
+ sub esi,[rip+dragx]
+ jz 9f
+ mov [rip+dragx],r12d
+ sub [rip+tb_scroll],esi
+ call bar_clamp
+ call now
+ movapd xmm3,xmm0
+ subsd xmm0,[rip+tb_t]
+ ucomisd xmm0,[rip+c0001]
+ jb 3f
+ movsd [rip+tb_t],xmm3
+ mov eax,esi
+ neg eax
+ cvtsi2sd xmm1,eax
+ divsd xmm1,xmm0
+ addsd xmm1,[rip+tb_v]
+ mulsd xmm1,[rip+chalf]
+ movsd [rip+tb_v],xmm1
+3: call redraw
+9: LEAVE_
+PROC bar_up                # the bar is let go
+ cmp dword ptr [rip+tb_moved],0
+ jne 2f
+ inv bar_hit,"dword ptr [rip+tb_x0]","dword ptr [rip+tb_y0]"
+ test eax,eax
+ jz 9f
+ inv command,eax
+ jmp 9f
+2: call now
+ movapd xmm1,xmm0
+ subsd xmm0,[rip+tb_t]
+ ucomisd xmm0,[rip+c006]   # held still before letting go: no flick
+ ja 9f
+ movsd xmm0,[rip+tb_v]
+ mulsd xmm0,xmm0
+ ucomisd xmm0,[rip+c4e4]
+ jb 9f
+ movsd [rip+tb_t],xmm1
+ cvtsi2sd xmm0,dword ptr [rip+tb_scroll]
+ movsd [rip+tb_f],xmm0
+ inv SetTimer,[rip+hwnd],3,10,0
+9: call redraw
+ LEAVE_
+PROC bar_fling             # timer 3: the bar slides on after a flick
+ call now
+ movapd xmm1,xmm0
+ subsd xmm0,[rip+tb_t]
+ movsd [rip+tb_t],xmm1
+ minsd xmm0,[rip+c006]
+ movsd xmm2,[rip+tb_v]
+ movapd xmm1,xmm2
+ mulsd xmm1,xmm0
+ addsd xmm1,[rip+tb_f]
+ movsd [rip+tb_f],xmm1
+ cvtsd2si eax,xmm1
+ mov [rip+tb_scroll],eax
+ mov esi,eax
+ mulsd xmm0,[rip+c4]       # friction
+ movsd xmm1,[rip+c1]
+ subsd xmm1,xmm0
+ mulsd xmm2,xmm1
+ movsd [rip+tb_v],xmm2
+ call bar_clamp
+ call redraw
+ cmp [rip+tb_scroll],esi
+ jne 2f                    # reached an end
+ movsd xmm0,[rip+tb_v]
+ mulsd xmm0,xmm0
+ ucomisd xmm0,[rip+c900]
+ jae 9f
+2: inv KillTimer,[rip+hwnd],3
+9: LEAVE_
+PROC bar_wheel             # ecx = wheel delta over the bar -> eax = 1 when the bar moved
+ mov ebx,ecx
+ xor eax,eax
+ mov edx,[rip+tb_total]
+ cmp edx,[rip+clientw]
+ jle 9f
+ inv KillTimer,[rip+hwnd],3
+ SCALE eax,48
+ imul ebx
+ mov ecx,120
+ idiv ecx
+ sub [rip+tb_scroll],eax
+ call bar_clamp
+ call redraw
+ mov eax,1
+9: LEAVE_
+PROC track_leave,32        # ask for WM_MOUSELEAVE, to drop the hover and its tip
+ LOC _tme,0
+ mov dword ptr [rbp+_tme],24
+ mov dword ptr [rbp+_tme+4],2
+ mov rax,[rip+hwnd]
+ mov [rbp+_tme+8],rax
+ mov qword ptr [rbp+_tme+16],0
+ inv TrackMouseEvent,_tme
+ LEAVE_
 
 # ---- painting -------------------------------------------------------------------------------
 # blit: rcx = dc, rdx = slot, r8 = RECT* destination {x,y,w,h}
@@ -1949,6 +2242,7 @@ PROC on_size               # ecx = width, edx = height
  inv EnterCriticalSection,+g_lock
  mov [rip+clientw],esi
  mov [rip+clienth],edi
+ call bar_layout
  call set_view
  inv LeaveCriticalSection,+g_lock
  call view_changed
@@ -1979,10 +2273,7 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
 2: inv SetFocus,[rip+hwnd]
  cmp r13d,[rip+barh]
  jge 3f
- inv bar_hit,r12,r13
- test eax,eax
- jz 9f
- inv command,eax
+ inv bar_down,r12,r13
  jmp 9f
 3: cmp dword ptr [rip+mg_on],0
  je 31f
@@ -2080,7 +2371,11 @@ PROC on_move,16            # ecx, edx
  je 5f
  cmp eax,D_HIGH
  je 6f
- cmp eax,D_PTHUMB
+ cmp eax,D_BAR
+ jne 64f
+ inv bar_drag,r12
+ LEAVE_
+64: cmp eax,D_PTHUMB
  jb 65f
  inv pan_move,r12,r13
  LEAVE_
@@ -2088,6 +2383,7 @@ PROC on_move,16            # ecx, edx
  cmp eax,[rip+hotbtn]
  je 7f
  mov [rip+hotbtn],eax
+ call track_leave
  call redraw
 7: cmp dword ptr [rip+mg_on],0
  je 75f
@@ -2145,7 +2441,11 @@ PROC on_up,48              # ecx, edx
  mov dword ptr [rip+drag],D_NONE
  inv ReleaseCapture
  call set_cursor
- cmp ebx,D_PTHUMB
+ cmp ebx,D_BAR
+ jne 15f
+ inv bar_up
+ jmp 9f
+15: cmp ebx,D_PTHUMB
  jb 2f
  inv pan_up,ebx
  jmp 8f
@@ -2279,7 +2579,13 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  inv KillTimer,[rip+hwnd],1
  inv edit_end,1
  inv ScreenToClient,[rip+hwnd],_pt
- mov ecx,[rbp+_pt]
+ mov eax,[rbp+_pt+4]       # over the toolbar: slide it
+ cmp eax,[rip+barh]
+ jge 15f
+ inv bar_wheel,rbx
+ test eax,eax
+ jnz 9f
+15: mov ecx,[rbp+_pt]
  mov edx,ebx
  call pan_wheel            # over the panel or the merge list
  test eax,eax
@@ -2397,6 +2703,7 @@ PROC wndproc,0x120
  je \lbl
  .endm
  MSG 0x200,.Lwp_move
+ MSG 0x2A3,.Lwp_leave
  MSG 0x0F,.Lwp_paint
  MSG 0x14,.Lwp_one
  MSG 0x113,.Lwp_timer
@@ -2433,7 +2740,16 @@ PROC wndproc,0x120
 .Lwp_timer:
  cmp edi,2
  je .Lwp_auto
+ cmp edi,3
+ je .Lwp_bar
  call on_timer
+ jmp .Lwp_zero
+.Lwp_bar:
+ call bar_fling
+ jmp .Lwp_zero
+.Lwp_leave:
+ mov dword ptr [rip+hotbtn],0
+ call redraw
  jmp .Lwp_zero
 .Lwp_auto:
  call pan_auto

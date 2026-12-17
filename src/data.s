@@ -402,6 +402,16 @@ pancur: .long -1
  VAR curx,4
  VAR cury,4
  VAR hotbtn,4
+ .p2align 3
+ VAR tb_v                  # toolbar swipe: speed, time, position while sliding
+ VAR tb_t
+ VAR tb_f
+ VAR tb_compact,4          # icons only
+ VAR tb_scroll,4
+ VAR tb_total,4
+ VAR tb_moved,4
+ VAR tb_x0,4
+ VAR tb_y0,4
  VAR coloridx,4
  VAR pen_page,4
  VAR pen_n,4

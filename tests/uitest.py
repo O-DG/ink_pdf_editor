@@ -212,6 +212,27 @@ def test_merge():
         a=App(P('a.pdf'));n=peek(a,'doclen','<Q');drop(a,[bad],80,cell(a,1));m=a.dialog()
         ok(len(m)==1 and (bad in m[0][1] or bad=='missing.pdf'),'%s is refused: %r'%(bad,m and m[0][1]));close_box(a)
         ok(peek(a,'doclen','<Q')==n and peek(a,'npages')==3,'document unchanged');drop(a,['ax.pdf'],80,cell(a,0)+2);ok(peek(a,'npages')==6,'and still usable');a.kill()
-test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge()
+def resize(a,w,h=700):
+    r=W.RECT(0,0,w,h);u.AdjustWindowRectExForDpi(C.byref(r),0x00CF0000,0,0x10,a.dpi)
+    u.SetWindowPos(a.h,None,0,0,r.right-r.left,r.bottom-r.top,0x16);time.sleep(.5)
+
+def test_bar():
+    print('--- toolbar');a=App(P('a.pdf'));sc=a.dpi/96
+    resize(a,int(1400*sc));ok(peek(a,'tb_compact')==0 and peek(a,'barh')==round(54*sc),'wide window: icons with names')
+    resize(a,int(690*sc));H=peek(a,'barh')//2;over=peek(a,'tb_total')-peek(a,'clientw')
+    ok(peek(a,'tb_compact')==1 and peek(a,'barh')==round(40*sc),'narrow window: icons only, lower bar')
+    p0=peek(a,'pan_on');a.click(int((6+34*4+7+17)*sc),H);ok(peek(a,'pan_on')==1-p0,'a tap on an icon runs it');a.cmd(60)
+    resize(a,int(480*sc));over=peek(a,'tb_total')-peek(a,'clientw');ok(over>0,'480: the bar is wider than the window')
+    m0=peek(a,'mode');a.drag([(400,H),(370,H),(340,H),(310,H),(280,H)],hold=.3,dt=.03)
+    ok(peek(a,'tb_scroll')==120 and peek(a,'mode')==m0,'slow swipe moves the bar by the distance, runs nothing')
+    a.drag([(380,H),(350,H),(320,H)],hold=0,dt=.01);time.sleep(.8);ok(peek(a,'tb_scroll')==over,'flick slides on and stops at the end')
+    a.wheel(120*20,x=200,y=H);ok(peek(a,'tb_scroll')==0,'wheel over the bar slides it back')
+    y=peek(a,'scrolly');a.wheel(-120,x=300,y=400);ok(peek(a,'scrolly')>y,'wheel below the bar still scrolls the page')
+    a.wheel(-120*20,x=200,y=H);z=peek(a,'zoom','<d');a.click(peek(a,'clientw')-int(64*sc),H,1)   # fit, left of the update button
+    ok(peek(a,'zoom','<d')!=z,'a tap on the slid bar hits the button shown there')
+    resize(a,int(1400*sc));ok(peek(a,'tb_compact')==0 and peek(a,'tb_scroll')==0,'wide again: full bar, no slide')
+    a.kill()
+
+test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar()
 shutil.rmtree(tmp,ignore_errors=True)
 print('FAILED: %d'%fails if fails else 'all passed');sys.exit(bool(fails))
