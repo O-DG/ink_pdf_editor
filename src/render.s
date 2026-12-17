@@ -7,7 +7,7 @@
 #    base   = whole page (possibly at reduced resolution for huge zooms)
 #    detail = just the visible part of a page at full resolution
 # ============================================================================
-.set NSLOT,32
+.set NSLOT,192             # page bitmaps: enough for every page of the overview on a large screen
 .set NTHUMB,96             # slots behind the first NSLOT hold panel thumbnails
 .set C_PAGE,0              # -1 = free
 .set C_KIND,4              # 0 base, 1 detail, 2 thumbnail
@@ -271,6 +271,24 @@ slot_find:
  jnz 2b
  xor eax,eax
 4: ret
+# slot_room: ZF clear when a page slot is free or holds a page out of sight
+slot_room:
+ lea rax,[rip+slots]
+ mov ecx,NSLOT
+2: mov edx,[rax+C_PAGE]
+ cmp edx,-1
+ je 3f
+ cmp edx,[rip+vis0]
+ jb 3f
+ cmp edx,[rip+vis1]
+ ja 3f
+ add rax,CSIZE
+ dec ecx
+ jnz 2b
+ xor eax,eax
+ ret
+3: or eax,1
+ ret
 # base_w: eax = width, edx = height -> eax = width for the base bitmap (edx = height)
 base_w:
  mov r8d,eax
@@ -448,8 +466,14 @@ PROC pick_job,48
  mov ecx,r15d
  call slot_find
  test rax,rax
- jz 8f
- mov ecx,[rip+docgen]
+ jnz 81f
+ cmp r15d,2                # thumbnails have their own slots
+ je 8f
+ call slot_room            # no room without dropping a visible page: wait, or the
+ jnz 8f                    #  pages would push each other out for ever (flicker)
+ xor eax,eax
+ ret
+81: mov ecx,[rip+docgen]
  cmp [rax+C_GEN],ecx
  jne 8f
  cmp [rax+C_W],esi

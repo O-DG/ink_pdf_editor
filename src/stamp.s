@@ -1580,3 +1580,79 @@ PROC paint_stamp,32
  mov r8d,210
 3: inv st_blend,rbx,_rc,r8
 9: LEAVE_
+
+# stamp_icon: rcx = dc, rdx = RECT* to centre in, r8d = colour. A seal stamp drawn on a
+#  20-unit grid: round grip, neck, wide base and the ink line under it
+.macro SPX reg,v
+ SCALE \reg,\v
+ add \reg,[rbp+_ox]
+.endm
+.macro SPY reg,v
+ SCALE \reg,\v
+ add \reg,[rbp+_oy]
+.endm
+PROC stamp_icon,48
+ LOC _ox,0
+ LOC _oy,4
+ LOC _pw,8
+ LOC _r,16
+ LOC _x2,32
+ LOC _y2,36
+ mov rbx,rcx
+ mov edi,r8d
+ mov eax,[rdx]
+ add eax,[rdx+8]
+ sar eax,1
+ mov [rbp+_ox],eax
+ mov eax,[rdx+4]
+ add eax,[rdx+12]
+ sar eax,1
+ mov [rbp+_oy],eax
+ SCALE ecx,10
+ sub [rbp+_ox],ecx
+ sub [rbp+_oy],ecx
+ SCALE eax,7               # line width: about 1.75 units
+ shr eax,2
+ mov [rbp+_pw],eax
+ inv CreatePen,0,rax,rdi
+ mov r14,rax
+ inv SelectObject,rbx,r14
+ mov r15,rax
+ inv GetStockObject,5      # hollow brush
+ inv SelectObject,rbx,rax
+ mov r13,rax
+ SPX esi,6                 # grip
+ SPY r12d,0
+ SPX eax,14
+ mov [rbp+_x2],eax
+ SPY eax,7
+ mov [rbp+_y2],eax
+ inv Ellipse,rbx,rsi,r12,"dword ptr [rbp+_x2]","dword ptr [rbp+_y2]"
+ SPX esi,8                 # neck
+ SPY r12d,6
+ SPX eax,12
+ mov [rbp+_x2],eax
+ SPY eax,12
+ mov [rbp+_y2],eax
+ inv Rectangle,rbx,rsi,r12,"dword ptr [rbp+_x2]","dword ptr [rbp+_y2]"
+ SPX esi,1                 # base
+ SPY r12d,11
+ SPX eax,19
+ mov [rbp+_x2],eax
+ SPY eax,16
+ mov [rbp+_y2],eax
+ inv Rectangle,rbx,rsi,r12,"dword ptr [rbp+_x2]","dword ptr [rbp+_y2]"
+ SPX eax,1                 # the ink it leaves
+ mov [rbp+_r],eax
+ SPX eax,19
+ mov [rbp+_r+8],eax
+ SPY eax,18
+ mov [rbp+_r+4],eax
+ add eax,[rbp+_pw]
+ add eax,[rbp+_pw]
+ mov [rbp+_r+12],eax
+ inv fill,rbx,_r,rdi
+ inv SelectObject,rbx,r13
+ inv SelectObject,rbx,r15
+ inv DeleteObject,r14
+ LEAVE_

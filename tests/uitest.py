@@ -255,6 +255,12 @@ def test_overview():
     a.click(peek(a,'viewx')+int(80*a.dpi/96),peek(a,'barh')+int(60*a.dpi/96),1.2)
     ok(peek(a,'ov_on')==0 and peek(a,'zoom','<d')==z and peek(a,'curpage')==0,'a tap opens that page at the zoom before')
     a.post(0x100,0x47,0,1);ok(peek(a,'ov_on')==1,'G shows it');a.post(0x100,27,0,1);ok(peek(a,'ov_on')==0,'Esc leaves it');a.kill()
+    a=App(P('many.pdf'));u.ShowWindow(a.h,3);time.sleep(1);a.cmd(35,3)      # more pages on screen than the old 32 bitmaps
+    def cpu():
+        t=[W.FILETIME() for _ in range(4)];k32.GetProcessTimes(C.c_void_p(int(a.p._handle)),*map(C.byref,t))
+        return sum((x.dwHighDateTime<<32|x.dwLowDateTime)/1e7 for x in t[2:])
+    c=cpu();time.sleep(2);d=cpu()-c
+    ok(peek(a,'vis1')-peek(a,'vis0')>=32 and d<.3,'%d pages at once: drawn once, no endless re-rendering (%.2fs CPU in 2s)'%(peek(a,'vis1')-peek(a,'vis0')+1,d));a.kill()
 
 def test_palette():
     """Leaves the colours kept in HKCU as it found them"""

@@ -1874,9 +1874,13 @@ PROC draw_bar,64           # rcx = dc
  je 65f
  SCALE ecx,30
  mov [rbp+_r2+12],ecx
-65: lea rdx,[rbx+4]
+65: cmp edi,14              # the stamp: drawn, the icon font has none
+ jne 66f
+ inv stamp_icon,r12,_r2,"dword ptr [rbp+_col]"
+ jmp 67f
+66: lea rdx,[rbx+4]
  inv DrawTextW,r12,rdx,1,_r2,0x25
- cmp dword ptr [rip+tb_compact],0
+67: cmp dword ptr [rip+tb_compact],0
  jne .Lbar_skip
  cmp byte ptr [rbx+8],0
  je .Lbar_skip
