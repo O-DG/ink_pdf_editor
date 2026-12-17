@@ -810,6 +810,9 @@ PROC on_drop,32
  ja 25f
  inv DragQueryFileW,r12,0,+dlgpath,1024
  inv DragFinish,r12
+ inv stamp_file,+dlgpath   # a picture becomes the stamp
+ test eax,eax
+ jnz 9f
  call confirm_discard
  test eax,eax
  jz 9f

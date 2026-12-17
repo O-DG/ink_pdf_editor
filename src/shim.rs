@@ -14,6 +14,7 @@ core::arch::global_asm!(
     include_str!("panel.s"),
     include_str!("setup.s"),
     include_str!("update.s"),
+    include_str!("stamp.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),
     include_str!("icon.s"),

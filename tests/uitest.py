@@ -233,6 +233,52 @@ def test_bar():
     resize(a,int(1400*sc));ok(peek(a,'tb_compact')==0 and peek(a,'tb_scroll')==0,'wide again: full bar, no slide')
     a.kill()
 
-test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar()
+def test_stamp():
+    """Leaves the stamp kept in %APPDATA% and HKCU as it found them"""
+    print('--- stamp');import winreg;from PIL import ImageDraw
+    app=os.path.expandvars(r'%APPDATA%\INK PDF');kept=os.path.join(app,'stamp.png');names=('StampBg','StampGray','StampTol','StampSize')
+    old=open(kept,'rb').read() if os.path.exists(kept) else None;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF');regs={}
+    for n in names:
+        try: regs[n]=winreg.QueryValueEx(key,n)[0]
+        except OSError: pass
+    try:
+        if old is not None: os.remove(kept)
+        for n in regs: winreg.DeleteValue(key,n)
+        im=Image.new('RGB',(300,300),(247,244,238));d=ImageDraw.Draw(im);d.ellipse((20,20,280,280),outline=(200,30,40),width=18);d.rectangle((110,110,190,190),fill=(200,30,40))
+        im.save(P('seal.jpg'),quality=92)
+        a=App(P('a.pdf'));a.cmd(32);drop(a,['seal.jpg'],600,400)
+        def dlg():
+            for _ in range(40):
+                r=[]
+                def cb(h,l):
+                    pid=W.DWORD();u.GetWindowThreadProcessId(W.HWND(h),C.byref(pid));t=C.create_unicode_buffer(64);u.GetWindowTextW(W.HWND(h),t,64)
+                    if pid.value==a.p.pid and t.value=='도장' and u.IsWindowVisible(W.HWND(h)): r.append(h)
+                    return 1
+                u.EnumWindows(C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)(cb),0)
+                if r: return W.HWND(r[0])
+                time.sleep(.1)
+        h=dlg();ok(h and peek(a,'st_ok')==1 and peek(a,'st_w')==300,'a dropped picture opens the stamp dialog')
+        ok(peek(a,'st_bg')==1 and peek(a,'st_opaque')==0,'background removed: transparent')
+        btn=lambda i:W.HWND(u.GetDlgItem(h,i))
+        u.SendMessageW(btn(305),0xF5,0,0);ok(peek(a,'st_gray')==1,'greyscale')
+        u.SendMessageW(btn(305),0xF5,0,0);u.PostMessageW(btn(1),0xF5,0,0);time.sleep(1);a.alive()
+        ok(peek(a,'mode')==14 and dlg() is None,'stamp mode');ok(os.path.exists(kept),'the picture is kept')
+        x=(peek(a,'viewx')+peek(a,'clientw'))//2;y=peek(a,'clienth')//2
+        n0=peek(a,'doclen','<Q');a.click(x,y,1.5);n1=peek(a,'doclen','<Q');a.drag([(x+40,y+60),(x+90,y+110),(x+140,y+160)]);time.sleep(1.2);n2=peek(a,'doclen','<Q')
+        ok(peek(a,'hist_i')==2 and n1>n0 and 0<n2-n1<2000,'click and drag stamp; the image is shared (%d, %d bytes)'%(n1-n0,n2-n1))
+        f=save(a,'stamp.pdf');check_pdf.load(f);b=open(f,'rb').read()
+        ok(b.count(b'/Subtype /Image')==2 and b'/SMask' in b and b.count(b' Do\nQ')==2,'one image with a soft mask, drawn twice')
+        a.cmd(20,1);a.cmd(20,1);ok(peek(a,'doclen','<Q')==n0,'undo removes them');a.kill()
+        a=App(P('a.pdf'));a.cmd(14,1);ok(peek(a,'mode')==14 and peek(a,'st_ok')==1,'next start: the kept stamp, straight to stamp mode');a.kill()
+    finally:
+        if os.path.exists(kept): os.remove(kept)
+        if old is not None: open(kept,'wb').write(old)
+        elif os.path.isdir(app) and not os.listdir(app): os.rmdir(app)
+        for n in names:
+            try: winreg.DeleteValue(key,n)
+            except OSError: pass
+        for n,v in regs.items(): winreg.SetValueEx(key,n,0,winreg.REG_DWORD,v)
+
+test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp()
 shutil.rmtree(tmp,ignore_errors=True)
 print('FAILED: %d'%fails if fails else 'all passed');sys.exit(bool(fails))

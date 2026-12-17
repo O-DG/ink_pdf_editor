@@ -5,6 +5,7 @@
 .set M_TEXT,11
 .set M_PEN,12
 .set M_HIGH,13
+.set M_STAMP,14
 .set D_NONE,0
 .set D_PAN,1
 .set D_PEN,2
@@ -15,6 +16,7 @@
 .set D_PAGES,7
 .set D_ROW,8               # merge list
 .set D_BAR,9               # toolbar held: click or swipe
+.set D_STAMP,10            # stamp pressed: click or box
 
 .globl start
 PROC start,128
@@ -1306,7 +1308,11 @@ PROC command               # ecx = id
  jmp 9f
 2: cmp dword ptr [rip+mg_on],0 # the merge list is modal
  jne 9f
- cmp dword ptr [rip+npages],0 # everything else needs a document
+ cmp ebx,14
+ jne 2f
+ call stamp_cmd
+ jmp 9f
+2: cmp dword ptr [rip+npages],0 # everything else needs a document
  je 8f
  cmp ebx,2
  jne 2f
@@ -1776,7 +1782,7 @@ PROC bar_layout            # the bar for the current window width
  mov dword ptr [rip+tb_compact],0
  call bar_width
  mov ebx,eax
- SCALE ecx,130             # room for "page / pages  ·  zoom"
+ SCALE ecx,110             # room for "page / pages  ·  zoom"
  add ebx,ecx
  SCALE ecx,54
  cmp ebx,[rip+clientw]
@@ -2104,7 +2110,8 @@ PROC paint_overlay,64      # rcx = dc
  sub eax,[rbp+_rc+4]
  inv PatBlt,r12,"dword ptr [rbp+_rc]","dword ptr [rbp+_rc+4]",r9,rax,0xA000C9 # PATAND
  call .Lov_free
-5: call thumb              # scroll thumb
+5: inv paint_stamp,r12
+ call thumb                # scroll thumb
  test eax,eax
  jz 9f
  mov [rbp+_rc+4],eax
@@ -2313,8 +2320,14 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
 5: inv pan_start,r12,r13
  jmp 9f
 6: cmp dword ptr [rip+mode],M_TEXT
- jne 7f
+ jne 65f
  inv text_click,r12,r13
+ jmp 9f
+65: cmp dword ptr [rip+mode],M_STAMP
+ jne 7f
+ inv stamp_down,r12,r13
+ test eax,eax
+ jz 5b                     # outside the paper: pan
  jmp 9f
 7: inv pick_page,r12,r13
  test eax,eax
@@ -2372,8 +2385,12 @@ PROC on_move,16            # ecx, edx
  cmp eax,D_HIGH
  je 6f
  cmp eax,D_BAR
- jne 64f
+ jne 63f
  inv bar_drag,r12
+ LEAVE_
+63: cmp eax,D_STAMP
+ jne 64f
+ call redraw
  LEAVE_
 64: cmp eax,D_PTHUMB
  jb 65f
@@ -2389,7 +2406,13 @@ PROC on_move,16            # ecx, edx
  je 75f
  inv merge_hover,r12,r13
  LEAVE_
-75: inv hover,r12,r13
+75: cmp dword ptr [rip+mode],M_STAMP # the stamp follows the pointer
+ jne 76f
+ mov dword ptr [rip+st_in],1
+ call track_leave
+ call redraw
+ LEAVE_
+76: inv hover,r12,r13
  LEAVE_
 2: # drag = the paper follows the pointer; remember the speed for the flick
  sub ecx,[rip+dragx]
@@ -2442,8 +2465,12 @@ PROC on_up,48              # ecx, edx
  inv ReleaseCapture
  call set_cursor
  cmp ebx,D_BAR
- jne 15f
+ jne 14f
  inv bar_up
+ jmp 9f
+14: cmp ebx,D_STAMP
+ jne 15f
+ inv stamp_up,r12,r13
  jmp 9f
 15: cmp ebx,D_PTHUMB
  jb 2f
@@ -2749,6 +2776,7 @@ PROC wndproc,0x120
  jmp .Lwp_zero
 .Lwp_leave:
  mov dword ptr [rip+hotbtn],0
+ mov dword ptr [rip+st_in],0
  call redraw
  jmp .Lwp_zero
 .Lwp_auto:
