@@ -62,7 +62,7 @@ LLVM 어셈블러와 함께 설치되는 `lld` 링커를 사용합니다.
 
 테스트(Python + Pillow): `python tools/lint.py`, `python tests/uitest.py`
 
-릴리스: `src/version.s`의 버전을 올리고 `tools\release.ps1 -Target <브랜치>`를 실행하면 빌드 후 GitHub 릴리스에
+릴리스: `tools\release.ps1 -Version 1.1.1`처럼 새 버전을 주어 실행하면 `src/version.s`를 고치고(커밋은 따로), 빌드 후 GitHub 릴리스에
 `InkPdfSetup.exe`와 `update.txt`를 올립니다(`gh` 로그인 필요). 설치된 프로그램은 이 릴리스를 보고 업데이트합니다.
 
 ## 구조
