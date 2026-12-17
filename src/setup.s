@@ -51,6 +51,8 @@ s_cleanup: .asciz "/d /s /c \"(for /l %%i in (1,1,15) do @if exist \"%s\" (ping 
  GUID CLSID_ShellLink,0x00021401,0,0,0xC0,0,0,0,0,0,0,0x46
  GUID IID_IShellLinkW,0x000214F9,0,0,0xC0,0,0,0,0,0,0,0x46
  GUID IID_IPersistFile,0x0000010B,0,0,0xC0,0,0,0,0,0,0,0x46
+ GUID CLSID_FileOpenDialog,0xDC1C5A9C,0xE88A,0x4DDE,0xA5,0xA1,0x60,0xF8,0x2A,0x20,0xAE,0xF7
+ GUID IID_IFileOpenDialog,0xD57C7288,0xD4AD,0x4768,0xBE,0x02,0x9D,0x96,0x95,0x32,0xD9,0x60
 # the setup dialog; its texts are filled in by the dialog procedure
 .macro ITEM id,cls,style,x,y,cx,cy
  .p2align 2
@@ -60,20 +62,23 @@ s_cleanup: .asciz "/d /s /c \"(for /l %%i in (1,1,15) do @if exist \"%s\" (ping 
  .p2align 2
 dlg_setup:
  .long 0x80C808C0,0x40000
- .short 10,0,0,250,158
+ .short 13,0,0,250,186
  .short 0,0,0
  .short 9
  .short 'M','a','l','g','u','n',' ','G','o','t','h','i','c',0
  ITEM 200,0x82,3,14,12,21,20            # icon
  ITEM 201,0x82,0x80,44,11,196,10
- ITEM 202,0x82,0x8080,44,23,196,10      # path with ellipsis
- ITEM O_ASSOC,0x80,0x10003,14,46,226,12
- ITEM O_DESK,0x80,0x10003,14,62,226,12
- ITEM O_MENU,0x80,0x10003,14,78,226,12
- ITEM O_AUTO,0x80,0x10003,14,94,226,12
- ITEM 203,0x82,0x80,14,114,226,10
- ITEM 1,0x80,0x10001,134,136,52,15
- ITEM 2,0x80,0x10000,190,136,52,15
+ ITEM 205,0x82,0x80,44,23,196,10       # one line under the title
+ ITEM 206,0x82,0,14,42,226,10           # "install to"
+ ITEM 202,0x81,0x810080,14,53,174,14    # path (edit, scrolls)
+ ITEM 204,0x80,0x10000,192,52,50,15     # browse
+ ITEM O_ASSOC,0x80,0x10003,14,76,226,12
+ ITEM O_DESK,0x80,0x10003,14,92,226,12
+ ITEM O_MENU,0x80,0x10003,14,108,226,12
+ ITEM O_AUTO,0x80,0x10003,14,124,226,12
+ ITEM 203,0x82,0x80,14,144,226,10
+ ITEM 1,0x80,0x10001,134,164,52,15
+ ITEM 2,0x80,0x10000,190,164,52,15
 # load configuration: DLLs are only taken from System32, never from the folder
 # (Downloads, say) the setup was started in
  .p2align 4
@@ -172,15 +177,137 @@ PROC reg_table             # rcx = table: write all its values for [inst_exe]
 9: LEAVE_
 
 # ---- paths and shortcuts --------------------------------------------------------------
-PROC install_paths         # fills inst_dir, inst_exe
- inv SHGetFolderPathW,0,0x801C,0,0,+inst_dir # local application data
+PROC install_paths         # fills inst_dir, inst_exe: where it is installed, or the default
+ STR rdx,"InstallPath"
+ inv reg_get,+k_app,rdx,+old_exe
+ test eax,eax
+ jz 2f
+ inv lstrcpynW,+inst_dir,+old_exe,1000
+ lea rcx,[rip+inst_dir]
+ call base_name
+ mov word ptr [rax-2],0    # cut "\inkpdf.exe"
+ jmp 3f
+2: inv SHGetFolderPathW,0,0x801C,0,0,+inst_dir # local application data
  STR rcx,"\\Programs\\INK PDF"
  call u8w
  inv lstrcatW,+inst_dir,rax
+3: call exe_path
+ LEAVE_
+PROC exe_path              # inst_exe = inst_dir + "\inkpdf.exe"
  inv lstrcpynW,+inst_exe,+inst_dir,1000
  STR rcx,"\\inkpdf.exe"
  call u8w
  inv lstrcatW,+inst_exe,rax
+ LEAVE_
+# take_path: rcx = dialog. The typed folder becomes inst_dir, inst_exe -> eax = 1 if usable
+PROC take_path
+ mov rbx,rcx
+ inv GetDlgItemTextW,rbx,202,+regbuf,900
+ lea rsi,[rip+regbuf]
+2: cmp word ptr [rsi],' '    # leading blanks
+ jne 3f
+ add rsi,2
+ jmp 2b
+3: movzx eax,word ptr [rsi]   # "X:\..." or "\\server\..."
+ movzx ecx,word ptr [rsi+2]
+ movzx edx,word ptr [rsi+4]
+ cmp ecx,':'
+ jne 4f
+ or eax,0x20
+ sub eax,'a'
+ cmp eax,25
+ ja 8f
+ cmp edx,'\\'
+ je 5f
+ cmp edx,'/'
+ je 5f
+ jmp 8f
+4: cmp eax,'\\'
+ jne 8f
+ cmp ecx,'\\'
+ jne 8f
+5: inv GetFullPathNameW,rsi,1000,+inst_dir,0 # resolves ".." and "/"
+ test eax,eax
+ jz 8f
+ cmp eax,1000
+ jae 8f
+ lea rcx,[rip+inst_dir]
+6: lea rdx,[rcx+rax*2]      # no trailing "\" or blanks
+ movzx r8d,word ptr [rdx-2]
+ cmp r8d,'\\'
+ je 7f
+ cmp r8d,' '
+ jne 75f
+7: mov word ptr [rdx-2],0
+ dec eax
+ jnz 6b
+75: cmp eax,4               # at least "C:\x": not a drive itself
+ jb 8f
+ call exe_path
+ mov eax,1
+ LEAVE_
+8: STR rcx,"설치 위치는 C:\\폴더 같은 전체 경로로 입력하세요. 드라이브 자체에는 설치할 수 없습니다."
+ call message
+ xor eax,eax
+ LEAVE_
+PROC pick_folder,48        # rcx = dialog: choose where the "INK PDF" folder goes
+ LOC _fd,0
+ LOC _it,8
+ LOC _p,16
+ mov r12,rcx
+ inv CoCreateInstance,+CLSID_FileOpenDialog,0,1,+IID_IFileOpenDialog,_fd
+ test eax,eax
+ js 9f
+ com [rbp+_fd],9,0x60      # SetOptions: folders, file system only
+ STR rcx,"설치할 위치 선택"
+ call u8w
+ mov rsi,rax
+ com [rbp+_fd],17,rsi      # SetTitle
+ com [rbp+_fd],3,r12       # Show
+ test eax,eax
+ js 8f
+ com [rbp+_fd],20,_it      # GetResult
+ test eax,eax
+ js 8f
+ com [rbp+_it],5,0x80058000,_p # GetDisplayName(SIGDN_FILESYSPATH)
+ mov esi,eax
+ mov rcx,[rbp+_it]
+ call release
+ test esi,esi
+ js 8f
+ inv lstrcpynW,+regbuf,[rbp+_p],900
+ inv CoTaskMemFree,[rbp+_p]
+ lea rcx,[rip+regbuf]      # the folder "INK PDF" itself was chosen: keep it
+ call base_name
+ mov rdi,rax
+ inv u8w,+appname
+ inv lstrcmpiW,rdi,rax
+ test eax,eax
+ jz 7f
+ inv lstrlenW,+regbuf
+ lea rcx,[rip+regbuf]
+ cmp word ptr [rcx+rax*2-2],'\\' # a drive: "D:\"
+ je 6f
+ mov dword ptr [rcx+rax*2],0x5C # "\"
+6: inv u8w,+appname
+ inv lstrcatW,+regbuf,rax
+7: inv SetDlgItemTextW,r12,202,+regbuf
+8: mov rcx,[rbp+_fd]
+ call release
+9: LEAVE_
+# cleanup: rcx = program file, rdx = its folder: a hidden shell deletes them once they are free
+PROC cleanup
+ mov rsi,rcx
+ mov rdi,rdx
+ inv u8w,+s_cleanup
+ mov rbx,rax
+ inv wsprintfW,+regbuf,rbx,rsi,rsi,rsi,rsi,rdi
+ inv SHGetFolderPathW,0,0x25,0,0,+tmppath # System32
+ inv lstrcpynW,+titlebuf,+tmppath,400
+ STR rcx,"\\cmd.exe"
+ call u8w
+ inv lstrcatW,+titlebuf,rax
+ inv ShellExecuteW,0,0,+titlebuf,+regbuf,+tmppath,0
  LEAVE_
 PROC link_path             # ecx = CSIDL of a folder -> [regbuf] = path of our shortcut there
  mov ebx,ecx
@@ -312,19 +439,25 @@ PROC swap_in
  mov eax,1
  LEAVE_
 PROC do_install            # [opt_*] hold the choices -> eax = 1 on success
- inv lstrcpynW,+regbuf,+inst_dir,1000 # create "Programs", then the folder itself
- inv u8w,+appname
- inv lstrlenW,+inst_dir
- lea rcx,[rip+regbuf]
- mov word ptr [rcx+rax*2-16],0 # cut "\INK PDF"
- inv CreateDirectoryW,+regbuf,0
- inv CreateDirectoryW,+inst_dir,0
- inv lstrcmpiW,+self_path,+inst_exe
+ inv SHCreateDirectoryExW,0,+inst_dir,0 # with every folder above it
+ test eax,eax
+ jz 15f
+ cmp eax,183               # exists already
+ je 15f
+ cmp eax,80
+ je 15f
+ STR rcx,"이 위치에 폴더를 만들 수 없습니다. 권한이 없는 위치일 수 있습니다(예: Program Files). 다른 위치를 고르세요."
+ jmp 85f
+15: inv lstrcmpiW,+self_path,+inst_exe
  test eax,eax
  jz 2f
  inv swap_in,+self_path,1
  test eax,eax
- jz 9f
+ jnz 2f
+ STR rcx,"프로그램 파일을 복사하지 못했습니다. 실행 중인 INK PDF를 모두 닫거나, 쓰기 권한이 있는 다른 위치를 고르세요."
+85: call message
+ xor eax,eax
+ LEAVE_
 2: inv reg_table,+reg_base
  STR rdx,"EstimatedSize"
  inv reg_setd,+k_uninst,rdx,100
@@ -340,8 +473,19 @@ PROC do_install            # [opt_*] hold the choices -> eax = 1 on success
  jns 3f
  STR rcx,"설치는 끝났지만 바로가기를 만들지 못했습니다."
  call message
-3: mov eax,1
-9: LEAVE_
+3: cmp word ptr [rip+old_exe],0 # it moved: remove the copy at the old place
+ je 4f
+ inv lstrcmpiW,+old_exe,+inst_exe
+ test eax,eax
+ jz 4f
+ inv lstrcpynW,+old_dir,+old_exe,1000
+ lea rcx,[rip+old_dir]
+ call base_name
+ mov word ptr [rax-2],0
+ inv cleanup,+old_exe,+old_dir
+ inv lstrcpynW,+old_exe,+inst_exe,1000
+4: mov eax,1
+ LEAVE_
 .macro DTEXT id,s
  STR rcx,"\s"
  call u8w
@@ -379,6 +523,10 @@ PROC setup_proc            # dialog procedure
  DTEXT O_MENU,"시작 메뉴에 바로가기 만들기(&M)"
  DTEXT O_AUTO,"새 버전이 있는지 하루에 한 번 확인(&U)"
  DTEXT 203,"현재 사용자에게만 설치하며 관리자 권한이 필요 없습니다."
+ DTEXT 205,"설치할 위치와 항목을 고르세요."
+ DTEXT 206,"설치 위치(&L)"
+ DTEXT 204,"찾아보기(&B)..."
+ inv SendDlgItemMessageW,rbx,202,0xC5,900,0 # EM_LIMITTEXT
  DTEXT 1,"설치"
  DTEXT 2,"취소"
  inv u8w,+curver
@@ -397,19 +545,23 @@ PROC setup_proc            # dialog procedure
  LEAVE_
 5: cmp edi,2
  je 8f
- cmp edi,1
+ cmp edi,204
+ jne 55f
+ inv pick_folder,rbx
+ jmp 9f
+55: cmp edi,1
  jne 9f
+ inv take_path,rbx
+ test eax,eax
+ jz 9f
  CHKGET O_ASSOC,assoc
  CHKGET O_DESK,desk
  CHKGET O_MENU,menu
  CHKGET O_AUTO,auto
  call do_install
  test eax,eax
- jnz 6f
- STR rcx,"설치하지 못했습니다. 실행 중인 INK PDF를 모두 닫고 다시 시도하세요."
- call message
- jmp 9f
-6: inv EndDialog,rbx,1
+ jz 9f                     # do_install said why
+ inv EndDialog,rbx,1
  jmp 9f
 8: inv EndDialog,rbx,0
 9: mov eax,1
@@ -461,15 +613,7 @@ PROC run_uninstall
  inv shortcut,2,0
  inv reg_kill,+k_uninst
  inv reg_kill,+k_app
- inv u8w,+s_cleanup
- mov rbx,rax
- inv wsprintfW,+regbuf,rbx,+inst_exe,+inst_exe,+inst_exe,+inst_exe,+inst_dir
- inv SHGetFolderPathW,0,0x25,0,0,+tmppath # System32
- inv lstrcpynW,+titlebuf,+tmppath,400
- STR rcx,"\\cmd.exe"
- call u8w
- inv lstrcatW,+titlebuf,rax
- inv ShellExecuteW,0,0,+titlebuf,+regbuf,+tmppath,0
+ inv cleanup,+inst_exe,+inst_dir
  STR rcx,"INK PDF를 제거했습니다."
  mov esi,0x10040
  call ask

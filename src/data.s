@@ -439,6 +439,8 @@ pancur: .long -1
  VAR self_path,2080
  VAR inst_dir,2080
  VAR inst_exe,2080
+ VAR old_exe,2080          # where it was installed before
+ VAR old_dir,2080
  VAR upd_path,2080
  VAR regbuf,8192
  VAR upd_sha,32
