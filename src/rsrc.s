@@ -1,6 +1,6 @@
 # ============================================================================
-#  rsrc.s - resource section: icon (32 and 16 px, drawn by the assembler at build
-#  time) and the manifest that selects the themed common controls
+#  rsrc.s - resource section: version information and the manifest that selects the
+#  themed common controls. The icon images are in icon.s (made by tools/make_icon.py)
 # ============================================================================
 .section .rsrc,"dr"
  .p2align 4
@@ -24,81 +24,21 @@ rs_root:
  RSUB 14,rs_groups
  RSUB 16,rs_versions
  RSUB 24,rs_manifests
-rs_icons: RDIR 2
- RSUB 1,rs_i1
- RSUB 2,rs_i2
 rs_groups: RDIR 1
  RSUB 1,rs_g1
 rs_versions: RDIR 1
  RSUB 1,rs_v1
 rs_manifests: RDIR 1
  RSUB 1,rs_m1
-rs_i1: RDIR 1
- RLEAF 1033,rs_di1
-rs_i2: RDIR 1
- RLEAF 1033,rs_di2
 rs_g1: RDIR 1
  RLEAF 1033,rs_dg
 rs_v1: RDIR 1
  RLEAF 1033,rs_dv
 rs_m1: RDIR 1
  RLEAF 1033,rs_dm
- RDATA rs_di1,ic32,ic32_end
- RDATA rs_di2,ic16,ic16_end
  RDATA rs_dg,icgrp,icgrp_end
  RDATA rs_dv,verinfo,verinfo_end
  RDATA rs_dm,manif,manif_end
-icgrp: .short 0,1,2
- .byte 32,32,0,0
- .short 1,32
- .long ic32_end-ic32
- .short 1
- .byte 16,16,0,0
- .short 1,32
- .long ic16_end-ic16
- .short 2
-icgrp_end:
- .p2align 2
-# A sheet of paper with text lines and an ink stroke. Coordinates are on a 32-unit
-# grid; rows are stored bottom-up.
-.macro ICON size,step
- .long 40,\size,2*\size
- .short 1,32
- .long 0,0,0,0,0,0
- .set _y,32-\step
- .rept \size
-  .set _x,0
-  .rept \size
-   .set _c,0
-   .if (_x>=4)&&(_x<28)&&(_y>=1)&&(_y<31)&&!((_x-_y)>18)
-    .set _c,0xFFFFFFFF
-    .if (_x<6)||(_x>=26)||(_y<3)||(_y>=29)||((_x-_y)>16)
-     .set _c,0xFF1A5AB8
-    .endif
-    .if (_x>=9)&&(_x<20)&&((_y>>1)==4)
-     .set _c,0xFFB4BCC6
-    .endif
-    .if (_x>=9)&&(_x<23)&&((_y>>1)==6)
-     .set _c,0xFFB4BCC6
-    .endif
-    .if (_x>=8)&&(_x<24)&&(_y>=15)&&(_y<28)
-     .set _d,(_x-8)+(_y-15)*5/4-15
-     .if (_d>=-2)&&(_d<=2)
-      .set _c,0xFFD62B2B
-     .endif
-    .endif
-   .endif
-   .long _c
-   .set _x,_x+\step
-  .endr
-  .set _y,_y-\step
- .endr
- .fill \size*4,1,0              # AND mask (alpha decides)
-.endm
-ic32: ICON 32,1
-ic32_end:
-ic16: ICON 16,2
-ic16_end:
 # version information, shown by Explorer and by "open with"
  .p2align 2
  .p2align 2

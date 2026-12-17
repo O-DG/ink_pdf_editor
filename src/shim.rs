@@ -16,6 +16,7 @@ core::arch::global_asm!(
     include_str!("update.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),
+    include_str!("icon.s"),
     options(raw)
 );
 #[panic_handler]
