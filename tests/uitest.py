@@ -3,7 +3,7 @@ state through the symbols in build/inkpdf.map. Needs Pillow.
 
 usage: python tests/uitest.py
 """
-import re,shutil,struct,tempfile
+import re,shutil,struct,tempfile,glob
 import ctypes as C,subprocess,time,sys,os
 from ctypes import wintypes as W
 from PIL import Image
@@ -321,6 +321,72 @@ def test_tabs():
     ok(peek(a,'tab_n')==1 and L()==sz('a.pdf') and peek(a,'npages')==3,'a damaged file: the open tab comes back')
     a.cmd(36,1);ok(peek(a,'npages')==0,'closing the last tab empties the window');a.kill()
 
+class Ext:                        # a viewer the program started by itself
+    def __init__(s,h):
+        pid=W.DWORD();u.GetWindowThreadProcessId(h,C.byref(pid));s.h=h
+        class Pr: pass
+        s.p=Pr();s.p.pid=pid.value;s.p._handle=C.windll.kernel32.OpenProcess(0x1F0FFF,0,pid.value);s.p.poll=lambda:None
+        r=W.RECT();u.GetClientRect(h,C.byref(r));s.dx=(r.right-1164)//2;s.dpi=u.GetDpiForWindow(h)
+    alive=App.alive;post=App.post;xy=App.xy;cmd=App.cmd;drag=App.drag;click=App.click
+    def kill(s): C.windll.kernel32.TerminateProcess(C.c_void_p(s.p._handle),1)
+def viewers():                    # windows of this build, by process
+    r=[]
+    def cb(h,l):
+        c=C.create_unicode_buffer(64);u.GetClassNameW(W.HWND(h),c,64)
+        if c.value=='InkPdfViewer':
+            pid=W.DWORD();u.GetWindowThreadProcessId(W.HWND(h),C.byref(pid));k=C.windll.kernel32.OpenProcess(0x1000,0,pid.value)
+            b=C.create_unicode_buffer(1040);n=W.DWORD(1040)
+            if k and C.windll.kernel32.QueryFullProcessImageNameW(k,0,b,C.byref(n)) and os.path.normcase(b.value)==os.path.normcase(EXE): r.append(W.HWND(h))
+            if k: C.windll.kernel32.CloseHandle(k)
+        return 1
+    u.EnumWindows(C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)(cb),0);return r
+def wait_new(old,t=8):
+    for _ in range(t*10):
+        n=[h for h in viewers() if h.value not in old]
+        if n: time.sleep(1.5);return Ext(n[0])
+        time.sleep(.1)
+def test_tabmove():
+    print('--- moving tabs');T=lambda:set(glob.glob(os.path.join(tempfile.gettempdir(),'inkpdf-*.pdf')))
+    t0=T();a=App(P('a.pdf'));hand(a,P('ax.pdf'));hand(a,P('many.pdf'));others=[]
+    try:
+        s=a.dpi/96;y=(peek(a,'tbh')+peek(a,'barh'))//2;w=min(int((peek(a,'clientw')-44*s)/3),int(220*s));X=lambda i:int(6*s)+i*w+w//3
+        a.drag([(X(2),y),(X(2)-20,y),(X(1),y+5),(X(0),y)]);ok(peek(a,'tab_cur')==0 and peek(a,'npages')==40 and not peek(a,'tab_out'),'a tab dragged along the strip: first now')
+        a.cmd(37,1);ok(peek(a,'doclen','<Q')==os.path.getsize(P('a.pdf')),'the others moved up')
+        a.drag([(X(1),y),(X(1)+2,y+1)]);ok(peek(a,'tab_cur')==1,'a small move is a click')
+        a.cmd(12);a.drag([(400+a.dx,400),(450+a.dx,430),(500+a.dx,470)]);n=peek(a,'doclen','<Q')
+        old={h.value for h in viewers()};ch=peek(a,'clienth')
+        a.drag([(X(1),y),(X(1)+30,y+60),(X(1)+60,ch//2),(X(1)+80,ch-60)],hold=.3);b=wait_new(old)
+        ok(b and peek(a,'tab_n')==2 and not wins(a),'pulled away from the strip: a window of its own, no question')
+        if b:
+            others.append(b);ok(peek(b,'tab_n')==1 and peek(b,'doclen','<Q')==n and peek(b,'hist_i')!=peek(b,'saved_i'),'the edit went along, still unsaved')
+            tt=C.create_unicode_buffer(400);u.GetWindowTextW(b.h,tt,400);ok('a.pdf' in tt.value,'under its own name: '+tt.value)
+            r=W.RECT();u.GetWindowRect(b.h,C.byref(r));p=W.POINT(X(1)+80,ch-60);u.ClientToScreen(a.h,C.byref(p));ok(r.left<p.x<r.right and r.top<p.y<r.bottom,'where it was let go')
+            ok(T()==t0,'its temporary copy is gone')
+        old={h.value for h in viewers()};a.cmd(58,1);c=wait_new(old)
+        ok(c and peek(a,'tab_n')==1,'side by side: the open tab moves out')
+        if c:
+            others.append(c);ra=W.RECT();rc=W.RECT();u.GetWindowRect(a.h,C.byref(ra));u.GetWindowRect(c.h,C.byref(rc))
+            ok(ra.right<=rc.left+20 and abs(ra.top-rc.top)<4 and abs((ra.right-ra.left)-(rc.right-rc.left))<4,'left and right halves (%d..%d | %d..%d)'%(ra.left,ra.right,rc.left,rc.right))
+            for h in(a.h,c.h): u.SetWindowPos(h,W.HWND(-1),0,0,0,0,0x13)   # nothing else on top where it is let go
+            hand(c,P('ax.pdf'));y2=(peek(c,'tbh')+peek(c,'barh'))//2;sc=c.dpi/96;w2=min(int((peek(c,'clientw')-44*sc)/2),int(220*sc))
+            p=W.POINT(ra.left+(ra.right-ra.left)//2,ra.top+(ra.bottom-ra.top)//2);u.ScreenToClient(c.h,C.byref(p))
+            c.drag([(int(6*sc)+w2+w2//3,y2),(int(6*sc)+w2,y2+80),(p.x,p.y)],hold=.3);time.sleep(1.5)
+            for h in(a.h,c.h): u.SetWindowPos(h,W.HWND(-2),0,0,0,0,0x13)
+            ok(peek(c,'tab_n')==1 and peek(a,'tab_n')==2 and peek(a,'tab_cur')==1 and peek(a,'doclen','<Q')==os.path.getsize(P('ax.pdf')),'dragged onto another window: it joins its tabs')
+        u.PostMessageW(a.h,0x10,0,0);time.sleep(.5)
+    finally:
+        for o in others: o.kill()
+        a.kill()
+        for f in T()-t0: os.remove(f)
+    for o in [h for h in viewers()]: Ext(o).kill()
+    e=dict(os.environ);e.pop('INKPDF_NO_HANDOFF');old={h.value for h in viewers()}
+    ps=[subprocess.Popen([EXE,P(n)],env=e) for n in ('a.pdf','ax.pdf','many.pdf')];time.sleep(4)
+    v=[h for h in viewers() if h.value not in old];ok(len(v)==1,'three starts at once: one window (%d)'%len(v))
+    if v: x=Ext(v[0]);ok(peek(x,'tab_n')==3,'with three tabs')
+    for h in v: Ext(h).kill()
+    for p_ in ps:
+        if p_.poll() is None: p_.kill()
+
 def test_stamp():
     """Leaves the stamps kept in %APPDATA% and HKCU as it found them"""
     print('--- stamp');import winreg,hashlib;from PIL import ImageDraw
@@ -406,7 +472,7 @@ for n in _cn:
     try: _cv[n]=winreg.QueryValueEx(_ck,n)[0]
     except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

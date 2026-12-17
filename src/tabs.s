@@ -3,6 +3,10 @@
 #  reservation of its own, so switching only swaps pointers and the undo history;
 #  the parser and the renderer then load the other buffer like a freshly opened file.
 #  The strip of tabs sits under the toolbar and only shows with two tabs or more.
+#  A tab dragged along the strip changes places; dragged away from it, it moves to a
+#  window of its own (another start of the program, placed where it was let go) or into
+#  the viewer window it was let go over. Unsaved edits go along through a temporary file.
+#  Side by side: the open tab moves to a new window on the right half of the screen.
 # ============================================================================
 .set TABMAX,32
 .set TB_BUF,0              # docbuf
@@ -31,6 +35,26 @@ tab_cur: .long 0
 tab_buf: .fill 260,2,0      # text of a tab
 tab_path: .fill 1040,2,0
 tab_tmp: .fill 260,2,0
+ .globl tab_out
+tab_x0: .long 0            # a tab held: where it was pressed, moved yet, away from the strip
+tab_y0: .long 0
+tab_moved: .long 0
+tab_out: .long 0
+tab_noask: .long 0         # closing without the question: the document went elsewhere
+tab_mx: .quad 0            # held while a start of the program looks for a window to hand to
+ .globl win_on
+win_on: .long 0            # started for a tab moved out: place, document
+win_rc: .long 0,0,0,0
+win_flags: .long 0
+win_file: .quad 0
+win_name: .quad 0
+dq_w: .short 0x22,0
+dqsp_w: .short 0x22,0x20,0x22,0
+.bss
+ .p2align 3
+tab_xfer: .skip 4+2*2*1040  # a tab on the move: flags, file, name (1 temporary copy, 2 save as)
+tab_xn: .skip 4
+tab_args: .skip 2400*2
 
 .text
 # ---- state of a tab -------------------------------------------------------------------
@@ -222,9 +246,12 @@ PROC tab_close
  mov r14d,[rip+tab_cur]    # afterwards: back to the tab that was open
  inv tab_switch,rbx        # show the one that is closed
  inv edit_end,1
+ cmp dword ptr [rip+tab_noask],0
+ jne 15f
  call confirm_discard
  test eax,eax
  jz 9f
+15: mov dword ptr [rip+tab_noask],0
  cmp dword ptr [rip+tab_n],1
  ja 3f
  call close_doc            # the last tab: an empty window
@@ -389,6 +416,8 @@ PROC tab_hit
 9: xor edx,edx
  LEAVE_
 PROC tab_down              # ecx, edx = pointer pressed in the strip
+ mov r12d,ecx
+ mov r13d,edx
  inv tab_hit,rcx,rdx
  cmp eax,-1
  jne 2f
@@ -401,6 +430,15 @@ PROC tab_down              # ecx, edx = pointer pressed in the strip
  inv tab_close,rax
  LEAVE_
 3: inv tab_switch,rax
+ cmp dword ptr [rip+mg_on],0
+ jne 9f
+ mov [rip+tab_x0],r12d     # held: it may be dragged
+ mov [rip+tab_y0],r13d
+ xor eax,eax
+ mov [rip+tab_moved],eax
+ mov [rip+tab_out],eax
+ mov dword ptr [rip+drag],D_TAB
+ inv SetCapture,[rip+hwnd]
 9: LEAVE_
 PROC tab_draw,64           # rcx = dc
  LOC _rc,0
@@ -444,6 +482,9 @@ PROC tab_draw,64           # rcx = dc
  cmp r13d,[rip+tab_cur]
  jne 3f
  mov r14d,0xFFFFFF
+ cmp dword ptr [rip+tab_out],0 # pulled away: it is leaving
+ je 3f
+ mov r14d,0xF7E3CC
 3: inv fill,r12,_rc,r14
  cmp r13d,[rip+tab_cur]    # its name, with * for unsaved edits
  jne 4f
@@ -508,6 +549,7 @@ PROC tab_draw,64           # rcx = dc
 
 # ---- another start of the program hands its files over -------------------------------------------
 .set COPY_TAG,0x494E4B
+.set COPY_TAG2,0x494E4D
 # fwd_files: rcx = argv, edx = argc. When the viewer already runs from the same file, it
 #            opens the files in tabs and this process ends
 PROC fwd_files,48
@@ -548,7 +590,9 @@ PROC fwd_files,48
  test eax,eax
  jnz 4b
  mov r12d,1
-2: mov rax,[rsi+r12*8]
+2: mov rax,[rsi+r12*8]     # its full name: the window may have another current folder
+ inv GetFullPathNameW,rax,1040,+tab_path,0
+ lea rax,[rip+tab_path]
  mov qword ptr [rbp+_cds],COPY_TAG
  mov [rbp+_cds+16],rax
  inv lstrlenW,rax
@@ -569,10 +613,14 @@ PROC fwd_files,48
 PROC on_copydata           # rcx = COPYDATASTRUCT* -> eax = 1 when taken. The file opens
  mov rbx,rcx               #  once the sender has its answer
  xor eax,eax
+ mov r13d,0x8011
  cmp qword ptr [rbx],COPY_TAG
+ je 2f
+ mov r13d,0x8012           # a tab with its state
+ cmp qword ptr [rbx],COPY_TAG2
  jne 9f
- mov esi,[rbx+8]
- cmp esi,2080
+2: mov esi,[rbx+8]
+ cmp esi,4+2*2*1040
  ja 8f
  inv GetProcessHeap
  lea r8,[rsi+2]
@@ -584,7 +632,7 @@ PROC on_copydata           # rcx = COPYDATASTRUCT* -> eax = 1 when taken. The fi
  mov rsi,[rbx+16]
  mov ecx,[rbx+8]
  rep movsb
- inv PostMessageW,[rip+hwnd],0x8011,0,r12
+ inv PostMessageW,[rip+hwnd],r13,0,r12
 8: mov eax,1
 9: LEAVE_
 PROC on_handed             # rcx = path from on_copydata
@@ -593,3 +641,528 @@ PROC on_handed             # rcx = path from on_copydata
  inv GetProcessHeap
  inv HeapFree,rax,0,rbx
  LEAVE_
+PROC on_handed2            # rcx = flags, file, name from on_copydata
+ mov rbx,rcx
+ lea rsi,[rbx+4]
+ inv lstrlenW,rsi
+ lea rdx,[rsi+rax*2+2]
+ inv tab_adopt,rsi,rdx,"dword ptr [rbx]"
+ inv GetProcessHeap
+ inv HeapFree,rax,0,rbx
+ LEAVE_
+# tab_adopt: rcx = file, rdx = its name, r8d = flags -> a tab that came from elsewhere
+PROC tab_adopt
+ mov rsi,rcx
+ mov rdi,rdx
+ mov ebx,r8d
+ inv tab_open,rsi
+ test ebx,1
+ jz 9f
+ test eax,eax
+ jz 9f                     # not opened: the copy stays in the temporary folder
+ inv lstrcpynW,+filepath,rdi,1024 # a copy with unsaved edits: they stay unsaved
+ mov dword ptr [rip+saved_i],-1
+ shr ebx,1
+ and ebx,1
+ mov [rip+need_as],ebx
+ call set_title
+ call redraw
+8: inv DeleteFileW,rsi
+9: LEAVE_
+
+# ---- dragging tabs, other windows -------------------------------------------------------------
+PROC tab_move              # ecx = new place of the open tab
+ mov eax,[rip+tab_cur]
+ cmp ecx,eax
+ je 9f
+ lea rdx,[rip+tabs]
+ mov r8,[rdx+rax*8]
+ jb 3f
+2: mov r9,[rdx+rax*8+8]    # to the right
+ mov [rdx+rax*8],r9
+ inc eax
+ cmp eax,ecx
+ jb 2b
+ jmp 4f
+3: mov r9,[rdx+rax*8-8]    # to the left
+ mov [rdx+rax*8],r9
+ dec eax
+ cmp eax,ecx
+ ja 3b
+4: mov [rdx+rcx*8],r8
+ mov [rip+tab_cur],ecx
+ call redraw
+9: LEAVE_
+PROC tab_dmove             # ecx, edx = pointer while a tab is held
+ mov r12d,ecx
+ mov r13d,edx
+ cmp dword ptr [rip+tab_moved],0
+ jne 2f
+ SCALE esi,6               # a click until it really moves
+ mov eax,r12d
+ sub eax,[rip+tab_x0]
+ mov ecx,eax
+ neg ecx
+ cmovns eax,ecx
+ mov edx,r13d
+ sub edx,[rip+tab_y0]
+ mov ecx,edx
+ neg ecx
+ cmovns edx,ecx
+ cmp eax,edx
+ cmovl eax,edx
+ cmp eax,esi
+ jl 9f
+ mov dword ptr [rip+tab_moved],1
+2: SCALE esi,48            # away from the strip?
+ xor edi,edi
+ mov eax,[rip+tbh]
+ sub eax,esi
+ cmp r13d,eax
+ jl 3f
+ mov eax,[rip+barh]
+ add eax,esi
+ cmp r13d,eax
+ jg 3f
+ mov eax,esi
+ neg eax
+ cmp r12d,eax
+ jl 3f
+ mov eax,[rip+clientw]
+ add eax,esi
+ cmp r12d,eax
+ jg 3f
+ jmp 4f
+3: mov edi,1
+4: cmp edi,[rip+tab_out]
+ je 5f
+ mov [rip+tab_out],edi
+ call redraw
+5: mov edx,32512
+ test edi,edi
+ jz 6f
+ mov edx,32646             # a window of its own when let go here
+6: inv LoadCursorW,0,rdx
+ inv SetCursor,rax
+ test edi,edi
+ jnz 9f
+ call tab_w                # along the strip: the place under the pointer
+ mov ebx,eax
+ mov eax,r12d
+ sub eax,ecx
+ jns 7f
+ xor eax,eax
+7: xor edx,edx
+ div ebx
+ mov ecx,[rip+tab_n]
+ dec ecx
+ cmp eax,ecx
+ cmova eax,ecx
+ inv tab_move,rax
+9: LEAVE_
+PROC tab_dup,24            # ecx, edx = where a held tab was let go
+ LOC _pt,0
+ mov [rbp+_pt],ecx
+ mov [rbp+_pt+4],edx
+ mov eax,[rip+tab_out]
+ mov dword ptr [rip+tab_out],0
+ test eax,eax
+ jz 8f
+ cmp dword ptr [rip+tab_n],2
+ jb 8f
+ inv ClientToScreen,[rip+hwnd],_pt
+ inv WindowFromPoint,[rbp+_pt]
+ test rax,rax
+ jz 5f
+ inv GetAncestor,rax,2     # GA_ROOT
+ mov rbx,rax
+ cmp rbx,[rip+hwnd]
+ je 5f
+ inv same_viewer,rbx
+ test eax,eax
+ jz 5f
+ inv tab_send,rbx          # into that window
+ test eax,eax
+ jz 5f
+ mov dword ptr [rip+tab_noask],1
+ inv tab_close,"dword ptr [rip+tab_cur]"
+ inv SetForegroundWindow,rbx
+ jmp 8f
+5: inv tab_newwin,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]" # a window of its own there
+8: call redraw
+ LEAVE_
+# same_viewer: rcx = window -> eax = 1 when it is a viewer window of this same program file
+PROC same_viewer,16
+ LOC _pid,0
+ LOC _n,4
+ mov rbx,rcx
+ inv GetClassNameW,rbx,+tab_tmp,64
+ STR rcx,"InkPdfViewer"
+ call u8w
+ inv lstrcmpiW,+tab_tmp,rax
+ test eax,eax
+ jnz 8f
+ inv GetWindowThreadProcessId,rbx,_pid
+ inv OpenProcess,0x1000,0,"dword ptr [rbp+_pid]"
+ test rax,rax
+ jz 8f
+ mov r12,rax
+ mov dword ptr [rbp+_n],1040
+ inv QueryFullProcessImageNameW,r12,0,+tab_path,_n
+ mov r13d,eax
+ inv CloseHandle,r12
+ test r13d,r13d
+ jz 8f
+ inv lstrcmpiW,+tab_path,+self_path
+ test eax,eax
+ jnz 8f
+ mov eax,1
+ LEAVE_
+8: xor eax,eax
+ LEAVE_
+# tab_payload: the open tab for another window -> tab_xfer = flags, file, name; eax = bytes,
+#  0 on failure. Unsaved edits are written to a temporary file first
+PROC tab_payload,48
+ LOC _got,0
+ LOC _q,8
+ inv edit_end,1
+ cmp dword ptr [rip+ov_on],0
+ je 2f
+ inv overview,~0
+2: xor ebx,ebx             # flags
+ call cur_modified
+ jne 3f
+ cmp dword ptr [rip+need_as],0
+ jne 3f
+ lea rdx,[rip+filepath]    # as it is on disk: the file itself
+ inv lstrcpynW,+tab_xfer+4,rdx,1040
+ jmp 6f
+3: mov ebx,1
+ cmp dword ptr [rip+need_as],0
+ je 31f
+ or ebx,2
+31: inv GetTempPathW,1000,+tab_xfer+4
+ test eax,eax
+ jz 8f
+ inv QueryPerformanceCounter,_q
+ STR rcx,"inkpdf-%08X.pdf"
+ call u8w
+ mov rsi,rax
+ inv lstrlenW,+tab_xfer+4
+ lea rcx,[rip+tab_xfer+4]
+ lea rcx,[rcx+rax*2]
+ inv wsprintfW,rcx,rsi,"dword ptr [rbp+_q]"
+ inv CreateFileW,+tab_xfer+4,0x40000000,0,0,2,0x80,0
+ cmp rax,-1
+ je 8f
+ mov r12,rax
+ xor r13d,r13d
+4: mov r8,[rip+doclen]
+ sub r8,r13
+ jz 5f
+ mov eax,0x10000000
+ cmp r8,rax
+ cmova r8,rax
+ mov r14,r8
+ mov rdx,[rip+docbuf]
+ add rdx,r13
+ inv WriteFile,r12,rdx,r8,_got,0
+ test eax,eax
+ jz 7f
+ mov eax,[rbp+_got]
+ cmp rax,r14
+ jne 7f
+ add r13,rax
+ jmp 4b
+5: inv CloseHandle,r12
+6: mov [rip+tab_xfer],ebx
+ inv lstrlenW,+tab_xfer+4
+ lea rcx,[rip+tab_xfer+4]
+ lea rsi,[rcx+rax*2+2]
+ inv lstrcpynW,rsi,+filepath,1040
+ inv lstrlenW,rsi
+ lea rax,[rsi+rax*2+2]
+ lea rcx,[rip+tab_xfer]
+ sub rax,rcx
+ mov [rip+tab_xn],eax
+ LEAVE_
+7: inv CloseHandle,r12
+ inv DeleteFileW,+tab_xfer+4
+8: xor eax,eax
+ LEAVE_
+tab_unpay:                 # the move failed: the temporary copy goes
+ sub rsp,40
+ test dword ptr [rip+tab_xfer],1
+ jz 2f
+ lea rcx,[rip+tab_xfer+4]
+ call DeleteFileW
+2: add rsp,40
+ ret
+# tab_send: rcx = viewer window -> eax = 1 when it took the open tab
+PROC tab_send,32
+ LOC _cds,0
+ mov rbx,rcx
+ call tab_payload
+ test eax,eax
+ jz 9f
+ mov qword ptr [rbp+_cds],COPY_TAG2
+ mov [rbp+_cds+8],eax
+ lea rax,[rip+tab_xfer]
+ mov [rbp+_cds+16],rax
+ lea r9,[rbp+_cds]
+ inv SendMessageW,rbx,0x4A,0,r9
+ test eax,eax
+ jnz 8f
+ call tab_unpay
+ xor eax,eax
+ jmp 9f
+8: mov eax,1
+9: LEAVE_
+# tab_spawn: ecx, edx, r8d, r9d = window rectangle on the screen -> eax = 1 when the open tab
+#  went to a new start of the program there (and was closed here)
+PROC tab_spawn,48
+ LOC _rc,0
+ mov [rbp+_rc],ecx
+ mov [rbp+_rc+4],edx
+ mov [rbp+_rc+8],r8d
+ mov [rbp+_rc+12],r9d
+ cmp dword ptr [rip+tab_n],2
+ jb 8f
+ call tab_payload
+ test eax,eax
+ jz 8f
+ STR rcx,"/win %d %d %d %d %u "
+ call u8w
+ mov rsi,rax
+ inv wsprintfW,+tab_args,rsi,"dword ptr [rbp+_rc]","dword ptr [rbp+_rc+4]","dword ptr [rbp+_rc+8]","dword ptr [rbp+_rc+12]","dword ptr [rip+tab_xfer]"
+ inv lstrcatW,+tab_args,+dq_w   # "file" "name"
+ inv lstrcatW,+tab_args,+tab_xfer+4
+ inv lstrcatW,+tab_args,+dqsp_w
+ lea rsi,[rip+tab_xfer+4]
+ inv lstrlenW,rsi
+ lea rsi,[rsi+rax*2+2]
+ inv lstrcatW,+tab_args,rsi
+ inv lstrcatW,+tab_args,+dq_w
+ inv ShellExecuteW,[rip+hwnd],0,+self_path,+tab_args,0,1
+ cmp rax,32
+ jbe 7f
+ mov dword ptr [rip+tab_noask],1
+ inv tab_close,"dword ptr [rip+tab_cur]"
+ mov eax,1
+ LEAVE_
+7: call tab_unpay
+ STR rcx,"새 창을 열지 못했습니다."
+ call message
+8: xor eax,eax
+ LEAVE_
+# tab_frame: -> eax, edx, r8d, r9d = how far the window rectangle reaches past the visible
+#  frame: left, top, right, bottom
+PROC tab_frame,48
+ LOC _w,0
+ LOC _f,16
+ xor eax,eax
+ mov [rbp+_f],rax
+ mov [rbp+_f+8],rax
+ inv GetWindowRect,[rip+hwnd],_w
+ inv DwmGetWindowAttribute,[rip+hwnd],9,_f,16 # DWMWA_EXTENDED_FRAME_BOUNDS
+ xor ecx,ecx
+ xor edx,edx
+ xor r8d,r8d
+ xor r9d,r9d
+ test eax,eax
+ jnz 8f
+ mov ecx,[rbp+_f]
+ sub ecx,[rbp+_w]
+ mov edx,[rbp+_f+4]
+ sub edx,[rbp+_w+4]
+ mov r8d,[rbp+_w+8]
+ sub r8d,[rbp+_f+8]
+ mov r9d,[rbp+_w+12]
+ sub r9d,[rbp+_f+12]
+8: mov eax,ecx
+ LEAVE_
+# tab_newwin: ecx, edx = screen point: the open tab in a window of its own, its tab there
+PROC tab_newwin,32
+ LOC _w,0
+ mov r12d,ecx
+ mov r13d,edx
+ inv GetWindowRect,[rip+hwnd],_w
+ mov r14d,[rbp+_w+8]
+ sub r14d,[rbp+_w]
+ mov r15d,[rbp+_w+12]
+ sub r15d,[rbp+_w+4]
+ inv IsZoomed,[rip+hwnd]
+ test eax,eax
+ jz 2f
+ imul r14d,r14d,3          # from a full screen window: a smaller one
+ shr r14d,2
+ imul r15d,r15d,3
+ shr r15d,2
+2: SCALE eax,120
+ sub r12d,eax
+ SCALE eax,12
+ sub r13d,eax
+ sub r13d,[rip+tbh]
+ inv tab_spawn,r12,r13,r14,r15
+ LEAVE_
+PROC tab_detach            # the open tab in a new window, a little lower and to the right
+ cmp dword ptr [rip+tab_n],2
+ jae 2f
+ STR rcx,"새 창으로 옮기려면 탭이 두 개 이상 열려 있어야 합니다."
+ call message
+ LEAVE_
+2: inv GetWindowRect,[rip+hwnd],+tab_tmp
+ lea rbx,[rip+tab_tmp]
+ SCALE esi,140
+ add esi,[rbx]
+ SCALE edi,120
+ add edi,[rbx+4]
+ inv tab_newwin,rsi,rdi
+ LEAVE_
+# tab_split: the open tab on the right half of the screen, the others on the left
+PROC tab_split,80
+ LOC _mi,0
+ LOC _l,40
+ LOC _t,44
+ LOC _r,48
+ LOC _b,52
+ cmp dword ptr [rip+tab_n],2
+ jae 2f
+ STR rcx,"나란히 보려면 탭이 두 개 이상 열려 있어야 합니다."
+ call message
+ LEAVE_
+2: inv IsZoomed,[rip+hwnd]
+ test eax,eax
+ jz 3f
+ inv ShowWindow,[rip+hwnd],9
+3: inv MonitorFromWindow,[rip+hwnd],2
+ mov dword ptr [rbp+_mi],40
+ inv GetMonitorInfoW,rax,_mi
+ test eax,eax
+ jz 9f
+ call tab_frame
+ mov [rbp+_l],eax
+ mov [rbp+_t],edx
+ mov [rbp+_r],r8d
+ mov [rbp+_b],r9d
+ mov r12d,[rbp+_mi+28]     # work area: width, half, height
+ sub r12d,[rbp+_mi+20]
+ mov r13d,r12d
+ shr r13d,1
+ mov r14d,[rbp+_mi+32]
+ sub r14d,[rbp+_mi+24]
+ add r14d,[rbp+_t]
+ add r14d,[rbp+_b]
+ mov esi,[rbp+_mi+24]      # top
+ sub esi,[rbp+_t]
+ mov edi,[rbp+_mi+20]      # left
+ sub edi,[rbp+_l]
+ mov r15d,r13d
+ add r15d,[rbp+_l]
+ add r15d,[rbp+_r]
+ inv SetWindowPos,[rip+hwnd],0,rdi,rsi,r15,r14,0x14
+ add edi,r13d              # the right half
+ mov r15d,r12d
+ sub r15d,r13d
+ add r15d,[rbp+_l]
+ add r15d,[rbp+_r]
+ inv tab_spawn,rdi,rsi,r15,r14
+9: LEAVE_
+# win_args: rcx = argv, edx = argc. "/win x y w h flags file name": started for a tab moved out
+PROC win_args
+ mov rsi,rcx
+ cmp edx,9
+ jb 9f
+ STR rcx,"/win"
+ call u8w
+ inv lstrcmpiW,[rsi+8],rax
+ test eax,eax
+ jnz 9f
+ lea rbx,[rip+win_rc]
+ xor edi,edi
+2: mov rcx,[rsi+rdi*8+16]
+ call wtoi
+ mov [rbx+rdi*4],eax
+ inc edi
+ cmp edi,5                 # four numbers, then the flags
+ jb 2b
+ mov rax,[rsi+56]
+ mov [rip+win_file],rax
+ mov rax,[rsi+64]
+ mov [rip+win_name],rax
+ mov dword ptr [rip+win_on],1
+9: LEAVE_
+wtoi:                      # rcx = UTF-16 decimal, maybe with "-" -> eax
+ xor eax,eax
+ xor r8d,r8d
+ cmp word ptr [rcx],0x2D
+ jne 2f
+ inc r8d
+ add rcx,2
+2: movzx edx,word ptr [rcx]
+ sub edx,0x30
+ cmp edx,9
+ ja 3f
+ imul eax,eax,10
+ add eax,edx
+ add rcx,2
+ jmp 2b
+3: test r8d,r8d
+ jz 4f
+ neg eax
+4: ret
+# tab_lock: rcx = argv, edx = argc. With files to open, one start at a time looks for a window
+PROC tab_lock
+ cmp edx,2
+ jb 9f
+ mov rax,[rcx+8]
+ cmp word ptr [rax],0x2F
+ je 9f
+ STR rcx,"Local\\InkPdfOpen"
+ call u8w
+ inv CreateMutexW,0,0,rax
+ mov [rip+tab_mx],rax
+ test rax,rax
+ jz 9f
+ inv WaitForSingleObject,rax,10000
+9: LEAVE_
+PROC tab_unlock            # the window is there: the next start may hand its files to it
+ mov rcx,[rip+tab_mx]
+ test rcx,rcx
+ jz 9f
+ mov qword ptr [rip+tab_mx],0
+ mov rbx,rcx
+ call ReleaseMutex
+ inv CloseHandle,rbx
+9: LEAVE_
+# tab_menu: ecx, edx = pointer let go with the right button in the strip
+PROC tab_menu,24
+ LOC _pt,0
+ mov [rbp+_pt],ecx
+ mov [rbp+_pt+4],edx
+ inv tab_hit,rcx,rdx
+ test eax,eax
+ js 9f
+ inv tab_switch,rax
+ inv CreatePopupMenu
+ test rax,rax
+ jz 9f
+ mov rbx,rax
+ STR rcx,"새 창으로 분리(&W)\tCtrl+Shift+N"
+ call u8w
+ inv AppendMenuW,rbx,0,39,rax
+ STR rcx,"오른쪽에 나란히 보기(&S)\tCtrl+\\"
+ call u8w
+ inv AppendMenuW,rbx,0,58,rax
+ inv AppendMenuW,rbx,0x800,0,0
+ STR rcx,"탭 닫기(&C)\tCtrl+W"
+ call u8w
+ inv AppendMenuW,rbx,0,36,rax
+ inv ClientToScreen,[rip+hwnd],_pt
+ inv TrackPopupMenu,rbx,0x102,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]",0,[rip+hwnd],0
+ mov esi,eax
+ inv DestroyMenu,rbx
+ test esi,esi
+ jz 9f
+ inv command,rsi
+9: LEAVE_

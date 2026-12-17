@@ -17,6 +17,7 @@
 .set D_ROW,8               # merge list
 .set D_BAR,9               # toolbar held: click or swipe
 .set D_STAMP,10            # stamp pressed: click or box
+.set D_TAB,11              # a tab held: click, new place, or away
 
 .globl start
 PROC start,128
@@ -90,7 +91,10 @@ PROC start,128
  inv CommandLineToArgvW,rax,rdx
  test rax,rax
  jz 16f
- inv fwd_files,rax,"dword ptr [rbp+_msg]"
+ mov r12,rax
+ inv tab_lock,r12,"dword ptr [rbp+_msg]"  # one start at a time: two may come at once
+ inv fwd_files,r12,"dword ptr [rbp+_msg]"
+ inv win_args,r12,"dword ptr [rbp+_msg]"
 16: inv RegisterClassExW,_wc
  inv GetSystemMetrics,16   # wide enough for every button with its name, if the screen is
  mov r12d,1340
@@ -100,10 +104,25 @@ PROC start,128
  mov r13d,880
  cmp eax,r13d
  cmovl r13d,eax
- inv CreateWindowExW,0x10,rsi,0,0x02CF0000,~0x7fffffff,~0x7fffffff,r12,r13,0,0,rbx,0
+ mov r14d,0x80000000         # CW_USEDEFAULT, or the place a tab was taken to
+ mov r15d,r14d
+ cmp dword ptr [rip+win_on],0
+ je 17f
+ lea rax,[rip+win_rc]
+ mov r14d,[rax]
+ mov r15d,[rax+4]
+ mov r12d,[rax+8]
+ mov r13d,[rax+12]
+17: inv CreateWindowExW,0x10,rsi,0,0x02CF0000,r14,r15,r12,r13,0,0,rbx,0
  mov rbx,rax
  inv ShowWindow,rbx,1
+ call tab_unlock
  call upd_startup
+ cmp dword ptr [rip+win_on],0
+ je 18f
+ inv tab_adopt,[rip+win_file],[rip+win_name],"dword ptr [rip+win_flags]"
+ jmp 2f
+18:
  # file from the command line
  inv GetCommandLineW
  lea rdx,[rbp+_wc]
@@ -1546,6 +1565,18 @@ PROC command               # ecx = id
  jne 2f
  inv tab_step,~0
  jmp 9f
+2: cmp ebx,39              # the open tab to a window of its own
+ jne 2f
+ cmp dword ptr [rip+mg_on],0
+ jne 9f
+ call tab_detach
+ jmp 9f
+2: cmp ebx,58              # side by side
+ jne 2f
+ cmp dword ptr [rip+mg_on],0
+ jne 9f
+ call tab_split
+ jmp 9f
 2: cmp dword ptr [rip+mg_on],0 # the merge list is modal
  jne 9f
  cmp ebx,14
@@ -2778,8 +2809,12 @@ PROC on_move,16            # ecx, edx
  inv bar_drag,r12
  LEAVE_
 63: cmp eax,D_STAMP
- jne 64f
+ jne 66f
  call redraw
+ LEAVE_
+66: cmp eax,D_TAB
+ jne 64f
+ inv tab_dmove,r12,r13
  LEAVE_
 64: cmp eax,D_PTHUMB
  jb 65f
@@ -2864,8 +2899,12 @@ PROC on_up,48              # ecx, edx
  inv bar_up
  jmp 9f
 14: cmp ebx,D_STAMP
- jne 15f
+ jne 16f
  inv stamp_up,r12,r13
+ jmp 9f
+16: cmp ebx,D_TAB
+ jne 15f
+ inv tab_dup,r12,r13
  jmp 9f
 15: cmp ebx,D_PTHUMB
  jb 2f
@@ -3177,6 +3216,8 @@ PROC wndproc,0x120
  MSG 0x10,.Lwp_close
  MSG 0x4A,.Lwp_copy
  MSG 0x8011,.Lwp_handed
+ MSG 0x8012,.Lwp_handed2
+ MSG 0x205,.Lwp_rup
  MSG 2,.Lwp_destroy
 .Lwp_def:
  inv DefWindowProcW,rbx,rsi,rdi,[rbp+_l]
@@ -3320,6 +3361,18 @@ PROC wndproc,0x120
  jmp .Lwp_ret
 .Lwp_handed:
  inv on_handed,r12
+ jmp .Lwp_zero
+.Lwp_handed2:
+ inv on_handed2,r12
+ jmp .Lwp_zero
+.Lwp_rup:                  # right button on a tab: its menu
+ cmp dword ptr [rip+tab_n],2
+ jb .Lwp_def
+ cmp r14d,[rip+tbh]
+ jl .Lwp_def
+ cmp r14d,[rip+barh]
+ jge .Lwp_def
+ inv tab_menu,r13,r14
  jmp .Lwp_zero
 .Lwp_close:
  call tab_quit
