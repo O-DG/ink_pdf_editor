@@ -50,6 +50,7 @@ ob_e_mode: .long 0         # 1 transform, 2 delete, 3 colour, 4 another picture
 ob_e_col: .long 0
 ob_e_pg: .long 0
 ob_e_rot: .long 0
+ob_e_in: .long 0           # ob_edit_g called inside ms_del_g
 space_on: .long 0          # Space held: the pointer moves the view
  .p2align 3
 ob_e_m: .double 1,0,0,1,0,0
@@ -742,19 +743,48 @@ PROC sel_handle,16
 PROC sel_down
  mov r12d,ecx
  mov r13d,edx
- inv sel_handle,r12,r13    # a corner of the selection: resize
+ cmp dword ptr [rip+pk_dbl],0 # a double click on text: the line opens for editing
+ je 1f
+ inv pick_page,r12,r13
+ test eax,eax
+ js 1f
+ mov ecx,eax
+ call analyze
+ test eax,eax
+ jz 1f
+ call pk_user
+ call hit
+ test rax,rax
+ jz 1f
+ call pk_clear
+ inv text_click,r12,r13
+ mov eax,1
+ LEAVE_
+1: inv sel_handle,r12,r13  # a corner of the selection: resize
  test eax,eax
  jnz 3f
  inv ob_hit,r12,r13
  test eax,eax
  js 5f
- mov [rip+ob_sel],eax
+ cmp eax,[rip+ob_sel]      # already chosen: it can be moved
+ jne 2f
+ mov ecx,[rip+ob_page]
+ cmp ecx,[rip+ob_selpg]
+ jne 2f
+ cmp dword ptr [rip+ms_n],0
+ jne 2f
+ xor eax,eax
+ jmp 3f
+2: mov [rip+ob_sel],eax    # chosen now, nothing changes yet
  mov ecx,[rip+ob_page]
  mov [rip+ob_selpg],ecx
  call ob_rec
  mov eax,[rax+OB_NUM]
  mov [rip+ob_selnum],eax
- xor eax,eax
+ call pk_clear
+ call redraw
+ mov eax,1
+ LEAVE_
 3: mov [rip+ob_part],eax
  mov dword ptr [rip+ob_moved],0
  mov [rip+ob_px],r12d
@@ -767,13 +797,11 @@ PROC sel_down
  call redraw
  mov eax,1
  LEAVE_
-5: mov eax,[rip+ob_sel]    # nothing there: the selection goes
- mov dword ptr [rip+ob_sel],-1
+5: mov dword ptr [rip+ob_sel],-1 # nothing there: the selection goes
  mov dword ptr [rip+ob_selpg],-1
- test eax,eax
- js 6f
+ call pk_clear
  call redraw
-6: inv pick_page,r12,r13   # text under it: the line editor
+ inv pick_page,r12,r13     # text under it: the line is chosen
  test eax,eax
  js 8f
  mov ecx,eax
@@ -784,10 +812,11 @@ PROC sel_down
  call hit
  test rax,rax
  jz 8f
- inv text_click,r12,r13
+ call tl_pick
  mov eax,1
  LEAVE_
-8: xor eax,eax
+8: inv band_start,r12,r13  # an empty place: a box chooses what is inside it
+ mov eax,1
  LEAVE_
 # sel_move: ecx, edx = pointer while an object is held
 PROC sel_move
@@ -1036,11 +1065,15 @@ PROC sel_cursor
 3: xor eax,eax
  cmp dword ptr [rip+ob_hov],0
  js 4f
- mov eax,32646             # over an object: it can be moved
+ mov eax,[rip+ob_hov]      # over the chosen object: it can be moved
+ cmp eax,[rip+ob_sel]
+ jne 4f
+ mov eax,[rip+ob_page]
+ cmp eax,[rip+ob_selpg]
+ jne 4f
+ mov eax,32646
  LEAVE_
-4: cmp dword ptr [rip+hov_on],0
- je 9f
- mov eax,32513             # over text
+4: xor eax,eax
 9: LEAVE_
 
 # ---- drawing ---------------------------------------------------------------------------
@@ -1153,7 +1186,10 @@ PROC paint_sel,80
 # ---- changing an object ----------------------------------------------------------------
 # ob_edit_g (guarded, from do_edit): a new revision of stream ob_e_num as ob_e_mode says
 PROC ob_edit_g
+ cmp dword ptr [rip+ob_e_in],0 # inside a larger edit: its own begin and end
+ jne 1f
  call tx_begin
+1:
  mov eax,[rip+ob_e_num]
  shl rax,4
  add rax,[rip+objtab]
@@ -1260,8 +1296,10 @@ PROC ob_edit_g
  cmp dword ptr [rip+ob_e_mode],4
  jne 9f
  inv ed_stamp_b,+ob_e_box
-9: call tx_end
- LEAVE_
+9: cmp dword ptr [rip+ob_e_in],0
+ jne 91f
+ call tx_end
+91: LEAVE_
 # ob_change: eax = edit mode (2 delete, 3 colour ob_e_col): on the selection
 PROC ob_change
  mov ebx,eax

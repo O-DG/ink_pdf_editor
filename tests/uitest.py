@@ -647,6 +647,55 @@ def test_recent():
         else:
             try: winreg.DeleteValue(key,'Recent')
             except OSError: pass
+def clip_text():                   # the clipboard's text, None when it holds something else
+    u.OpenClipboard(None)
+    try:
+        if not u.IsClipboardFormatAvailable(13): return None if u.CountClipboardFormats() else ''
+        k=C.windll.kernel32;k.GlobalLock.restype=C.c_void_p;u.GetClipboardData.restype=C.c_void_p;h=C.c_void_p(u.GetClipboardData(13));p=k.GlobalLock(h)
+        try: return C.wstring_at(p)
+        finally: k.GlobalUnlock(h)
+    finally: u.CloseClipboard()
+def clip_set(t):
+    k=C.windll.kernel32;k.GlobalAlloc.restype=C.c_void_p;k.GlobalLock.restype=C.c_void_p
+    u.OpenClipboard(None);u.EmptyClipboard()
+    if t:
+        b=(t+'\0').encode('utf-16-le');h=k.GlobalAlloc(2,len(b));C.memmove(k.GlobalLock(C.c_void_p(h)),b,len(b));k.GlobalUnlock(C.c_void_p(h))
+        u.SetClipboardData(13,C.c_void_p(h))
+    u.CloseClipboard()
+def test_pick():
+    """Leaves the clipboard as it found it; checks copying only when it held text or nothing"""
+    print('--- choose first, edit on purpose');a=App(P('a.pdf'));X=a.dx;a.cmd(60);L=lambda:peek(a,'doclen','<Q')
+    try:
+        n=L();a.post(0x200,0,a.xy(350+X,150),.3);a.click(350+X,150,.6)
+        ok(a.edit() is None and peek(a,'tl_on')==1 and L()==n,'a click on text chooses the line: no editor (%s %d %d)'%(a.edit(),peek(a,'tl_on'),peek(a,'mode')))
+        import numpy as np;A=np.array(a.shot())[:,:,:3]
+        ok(((A[:,:,0]==0x28)&(A[:,:,1]==0x78)&(A[:,:,2]==0xD0)).sum()>40,'framed in blue')
+        old=clip_text()
+        if old is not None:
+            try: a.cmd(78,.6);ok(clip_text()=='Hello PDF World','Ctrl+C copies the chosen line')
+            finally: clip_set(old)
+        a.post(0x100,0x0D,0,.8);ok(a.edit() is not None and a.gettext()=='Hello PDF World','Enter: the chosen line opens for editing')
+        u.PostMessageW(a.edit(),0x100,27,0);time.sleep(.6);ok(a.edit() is None and L()==n,'Esc in it: nothing changed')
+        x,y=a.xy(350+X,150),0;a.post(0x201,1,x);a.post(0x202,0,x);a.post(0x203,1,x);a.post(0x202,0,x,.8)
+        ok(a.edit() is not None,'a double click opens it as well');u.PostMessageW(a.edit(),0x100,27,0);time.sleep(.6)
+        a.cmd(12);a.drag([(300+X,560),(340+X,520),(380+X,600)]);a.drag([(600+X,560),(640+X,520),(680+X,600)]);a.cmd(12)
+        n=L();a.click(800+X,300)
+        a.drag([(340+X,521),(360+X,541),(400+X,561)]);time.sleep(.4)
+        ok(L()==n and peek(a,'ob_sel')>=0,'dragging an object not chosen yet: chosen, not moved')
+        a.click(800+X,300);a.drag([(260+X,480),(500+X,560),(720+X,640)]);time.sleep(.4)
+        k=peek(a,'ob_n');ok(peek(a,'ms_n')==2 and L()==n,'a box drawn on an empty place chooses both strokes')
+        a.post(0x100,0x2E,0,1);a.post(0x200,0,a.xy(800+X,300),.4);ok(peek(a,'ob_n')==k-2 and peek(a,'ms_n')==0,'Del takes both away (%d of %d)'%(peek(a,'ob_n'),k))
+        f=save(a,'pick.pdf');ok(check_pdf.load(f) is not None,'saved after that: a sound file')
+        a.cmd(20,1);a.post(0x200,0,a.xy(800+X,300),.4);ok(peek(a,'ob_n')==k,'one undo brings both back (%d)'%peek(a,'ob_n'))
+    finally: a.kill()
+def test_panelslide():
+    print('--- page panel slides');a=App(P('a.pdf'))
+    try:
+        w=peek(a,'pan_w');a.cmd(60,.06);v=peek(a,'viewx');ok(0<v<w,'hiding: half way after a moment (%d of %d)'%(v,w))
+        time.sleep(.4);ok(peek(a,'viewx')==0 and peek(a,'pan_cur')==-1,'then gone')
+        a.cmd(60,.06);v=peek(a,'viewx');ok(0<v<w,'showing: it slides in (%d)'%v);time.sleep(.4);ok(peek(a,'viewx')==w,'then all there')
+    finally: a.kill()
+
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
     try: old=winreg.QueryValueEx(key,'PanelOn')
@@ -804,7 +853,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

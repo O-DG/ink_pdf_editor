@@ -17,6 +17,10 @@ PROC set_view              # split the window into panel and pages. Caller holds
  xor ecx,ecx
  cmp dword ptr [rip+npages],0
  je 2f
+ mov ecx,[rip+pan_cur]      # sliding
+ test ecx,ecx
+ jns 2f
+ xor ecx,ecx
  cmp dword ptr [rip+pan_on],0
  je 2f
  mov ecx,[rip+pan_w]
@@ -679,6 +683,62 @@ PROC mg_pick               # let the user choose files for the list
 9: call mg_geom
  call redraw
  LEAVE_
+# pan_slide (timer 5): one step of the panel sliding in or out, 150 ms, slowing at the end
+PROC pan_slide
+ inv GetTickCount
+ sub eax,[rip+pan_t0]
+ cmp dword ptr [rip+npages],0
+ je 3f
+ cmp eax,150
+ jae 3f
+ cvtsi2sd xmm0,eax
+ mov eax,150
+ cvtsi2sd xmm1,eax
+ divsd xmm0,xmm1           # f
+ movsd xmm1,[rip+c1]
+ subsd xmm1,xmm0
+ mulsd xmm1,xmm1           # (1-f)^2: what is left of the way
+ xor eax,eax
+ cmp dword ptr [rip+pan_on],0
+ je 2f
+ mov eax,[rip+pan_w]
+2: mov ecx,[rip+pan_from]
+ sub ecx,eax
+ cvtsi2sd xmm0,ecx
+ mulsd xmm0,xmm1
+ cvtsd2si ecx,xmm0
+ add eax,ecx
+ mov [rip+pan_cur],eax
+ jmp 5f
+3: mov dword ptr [rip+pan_cur],-1
+ inv KillTimer,[rip+hwnd],5
+5: inv EnterCriticalSection,+g_lock
+ call set_view
+ inv LeaveCriticalSection,+g_lock
+ call view_changed
+ LEAVE_
+# pan_paint: rcx = dc: the panel; while it slides, cut at its edge and moved left by what is hidden
+PROC pan_paint
+ mov r12,rcx
+ cmp dword ptr [rip+pan_cur],0
+ jge 2f
+ inv paint_panel,r12
+ LEAVE_
+2: je 9f
+ inv SaveDC,r12
+ inv IntersectClipRect,r12,0,0,"dword ptr [rip+viewx]","dword ptr [rip+clienth]"
+ mov eax,[rip+viewx]
+ sub eax,[rip+pan_w]
+ inv SetViewportOrgEx,r12,rax,0,0
+ inv EnterCriticalSection,+g_lock
+ mov ebx,[rip+viewx]
+ mov eax,[rip+pan_w]
+ mov [rip+viewx],eax
+ inv paint_panel,r12
+ mov [rip+viewx],ebx
+ inv LeaveCriticalSection,+g_lock
+ inv RestoreDC,r12,-1
+9: LEAVE_
 PROC merge_command         # eax = command id - 60
  mov ebx,eax
  test ebx,ebx
@@ -688,10 +748,14 @@ PROC merge_command         # eax = command id - 60
  xor dword ptr [rip+pan_on],1 # 60: panel on / off, remembered
  STR rdx,"PanelOn"
  inv reg_setd,+k_app,rdx,"dword ptr [rip+pan_on]"
- inv EnterCriticalSection,+g_lock
- call set_view
- inv LeaveCriticalSection,+g_lock
- call view_changed
+ mov eax,[rip+viewx]        # it slides from where it is
+ mov [rip+pan_from],eax
+ inv GetTickCount
+ mov [rip+pan_t0],eax
+ cmp dword ptr [rip+npages],0
+ je 21f
+ inv SetTimer,[rip+hwnd],5,10,0
+21: call pan_slide
  jmp 9f
 2: cmp ebx,1               # 61: open the merge screen and pick files at once
  jne 3f

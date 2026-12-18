@@ -22,6 +22,7 @@ core::arch::global_asm!(
     include_str!("dock.s"),
     include_str!("find.s"),
     include_str!("recent.s"),
+    include_str!("pick.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),
     include_str!("icon.s"),

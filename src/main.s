@@ -19,6 +19,7 @@
 .set D_STAMP,10            # stamp pressed: click or box
 .set D_TAB,11              # a tab held: click, new place, or away
 .set D_OBJ,12              # an object held (select.s): moved or resized
+.set D_BAND,14             # a box drawn on an empty place (pick.s)
 
 .globl start
 PROC start,128
@@ -1558,7 +1559,8 @@ PROC command               # ecx = id
  je 15f
  inv overview,~0           # leaves the overview first
  jmp 9f
-15: mov dword ptr [rip+ob_sel],-1 # the selection goes
+15: call pk_clear
+ mov dword ptr [rip+ob_sel],-1 # the selection goes
  mov dword ptr [rip+ob_selpg],-1
  mov ebx,M_HAND
  cmp dword ptr [rip+mg_on],0
@@ -1568,7 +1570,19 @@ PROC command               # ecx = id
  jne 2f
  call upd_command
  jmp 9f
-2: lea eax,[rbx-60]
+2: cmp ebx,63               # Enter, F2: the chosen line opens for editing
+ je 23f
+ cmp ebx,77
+ jne 24f
+23: cmp dword ptr [rip+mg_on],0
+ jne 24f
+ call tl_edit
+ jmp 9f
+24: cmp ebx,78             # Ctrl+C: the chosen line copied
+ jne 25f
+ call tl_copy
+ jmp 9f
+25: lea eax,[rbx-60]
  cmp eax,4
  ja 2f
  call merge_command
@@ -1726,6 +1740,9 @@ PROC command               # ecx = id
  jmp 9f
 2: cmp ebx,59              # Del: the selected object goes
  jne 2f
+ call ms_delete            # or the objects chosen together
+ test eax,eax
+ jnz 9f
  mov eax,2
  call ob_change
  jmp 9f
@@ -2629,6 +2646,7 @@ PROC paint_overlay,64      # rcx = dc
  call .Lov_free
 5: inv paint_stamp,r12
  inv paint_sel,r12
+ inv pk_paint,r12
  call thumb                # scroll thumb
  test eax,eax
  jz 9f
@@ -2731,7 +2749,7 @@ PROC on_paint,112
  inv paint_pages,rbx
  inv paint_overlay,rbx
  inv fd_paint,rbx
- inv paint_panel,rbx
+ inv pan_paint,rbx
  jmp 3f
 2: inv rc_paint,rbx          # the files opened last
  mov esi,eax
@@ -2963,8 +2981,12 @@ PROC on_move,16            # ecx, edx
  inv tab_dmove,r12,r13
  LEAVE_
 67: cmp eax,D_OBJ
- jne 64f
+ jne 68f
  inv sel_move,r12,r13
+ LEAVE_
+68: cmp eax,D_BAND
+ jne 64f
+ inv band_move,r12,r13
  LEAVE_
 64: cmp eax,D_PTHUMB
  jb 65f
@@ -3072,8 +3094,12 @@ PROC on_up,48              # ecx, edx
  inv tab_dup,r12,r13
  jmp 9f
 17: cmp ebx,D_OBJ
- jne 15f
+ jne 18f
  call sel_up
+ jmp 9f
+18: cmp ebx,D_BAND
+ jne 15f
+ call band_up
  jmp 9f
 15: cmp ebx,D_PTHUMB
  jb 2f
@@ -3452,7 +3478,11 @@ PROC wndproc,0x120
  call pn_paint
  jmp .Lwp_zero
 .Lwp_timer:
- cmp edi,4
+ cmp edi,5
+ jne 1f
+ call pan_slide
+ jmp .Lwp_zero
+1: cmp edi,4
  je .Lwp_tip
  cmp edi,2
  je .Lwp_auto
@@ -3490,6 +3520,10 @@ PROC wndproc,0x120
  inv edit_end,1
  jmp .Lwp_zero
 .Lwp_ldown:
+ xor eax,eax
+ cmp esi,0x203
+ sete al
+ mov [rip+pk_dbl],eax
  mov edx,r14d
  call pn_focus
  inv pn_mouse,r13,r14
