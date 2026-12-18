@@ -1801,18 +1801,22 @@ PROC fill                  # rcx = dc, rdx = RECT*, r8d = colour
  inv GetStockObject,18     # DC_BRUSH
  inv FillRect,rbx,rsi,rax
  LEAVE_
-PROC draw_bar,64           # rcx = dc
+PROC draw_bar,80           # rcx = dc
  LOC _rc,0
  LOC _r2,16
  LOC _col,32
  LOC _tipb,40
  LOC _tipx,48
+ LOC _st,56                # state shown: 1 undo, 2 redo, 4 save, 8 panel, 16 overview, 32 merge; pages, page, zoom
  mov r12,rcx
  inv tab_draw,r12
+ cmp qword ptr [rip+pn_host],0 # a pane: the window's toolbar serves it
+ jne 9f
+ inv pn_barstat,_st        # with panes: the state of the pane it works on
  mov qword ptr [rbp+_tipb],0
  xor eax,eax
  mov [rbp+_rc],rax
- mov eax,[rip+clientw]
+ mov eax,[rip+barw]
  mov [rbp+_rc+8],eax
  mov eax,[rip+tbh]
  mov [rbp+_rc+12],eax
@@ -1866,7 +1870,9 @@ PROC draw_bar,64           # rcx = dc
  sete r14b
  cmp edi,60
  jne 21f
- mov r14d,[rip+pan_on]
+ mov r14d,[rbp+_st]
+ shr r14d,3
+ and r14d,1
 21: lea eax,[rdi-47]
  cmp eax,2
  ja 210f
@@ -1874,10 +1880,14 @@ PROC draw_bar,64           # rcx = dc
  mov r14d,[rcx+rax*4]
 210: cmp edi,35
  jne 211f
- mov r14d,[rip+ov_on]
+ mov r14d,[rbp+_st]
+ shr r14d,4
+ and r14d,1
 211: cmp edi,61
  jne 22f
- mov r14d,[rip+mg_on]
+ mov r14d,[rbp+_st]
+ shr r14d,5
+ and r14d,1
 22: cmp edi,70             # lit: a new version is waiting, grey: busy
  jne 23f
  mov r14d,[rip+upd_new]
@@ -1889,18 +1899,16 @@ PROC draw_bar,64           # rcx = dc
  mov r14d,1
 3: cmp edi,20              # enabled?
  jne 3f
- cmp dword ptr [rip+hist_i],0
- je 4f
+ test byte ptr [rbp+_st],1
+ jz 4f
 3: cmp edi,21
  jne 3f
- mov eax,[rip+hist_i]
- cmp eax,[rip+hist_n]
- jae 4f
+ test byte ptr [rbp+_st],2
+ jz 4f
 3: cmp edi,2
  jne 3f
- mov eax,[rip+hist_i]
- cmp eax,[rip+saved_i]
- je 4f
+ test byte ptr [rbp+_st],4
+ jz 4f
 3: test r14d,r14d
  jz 3f
  inv fill,r12,_rc,0xFBEBDD
@@ -1985,28 +1993,26 @@ PROC draw_bar,64           # rcx = dc
  add rbx,32
  jmp .Lbar_next
 .Lbar_right:
- cmp dword ptr [rip+npages],0
+ cmp dword ptr [rbp+_st+4],0
  je 8f
  SCALE ecx,116             # no room left for the counter: leave it out
  add ecx,r13d
- cmp ecx,[rip+clientw]
+ cmp ecx,[rip+barw]
  jg 8f
  STR rcx,"%u / %u  ·  %u%%"
  call u8w
  mov rdx,rax
- mov r8d,[rip+curpage]
+ mov r8d,[rbp+_st+8]
  inc r8d
- mov r9d,[rip+npages]
- movsd xmm0,[rip+zoom]
- mulsd xmm0,[rip+c100]
- cvtsd2si r10d,xmm0
+ mov r9d,[rbp+_st+4]
+ mov r10d,[rbp+_st+12]
  inv wsprintfW,+statbuf,rdx,r8,r9,r10
  mov [rbp+_rc],r13d
  mov dword ptr [rbp+_rc+4],0
  mov eax,[rip+tbh]
  mov [rbp+_rc+12],eax
  SCALE ecx,16
- mov eax,[rip+clientw]
+ mov eax,[rip+barw]
  sub eax,ecx
  mov [rbp+_rc+8],eax
  inv SelectObject,r12,[rip+font_ui]
@@ -2019,11 +2025,11 @@ PROC draw_bar,64           # rcx = dc
  call .Lbar_arrow
 82: mov eax,[rip+tb_total]
  sub eax,[rip+tb_scroll]
- cmp eax,[rip+clientw]
+ cmp eax,[rip+barw]
  jle 83f
  SCALE ecx,18
  neg ecx
- add ecx,[rip+clientw]
+ add ecx,[rip+barw]
  mov edx,0xE76C
  call .Lbar_arrow
 83: mov rbx,[rbp+_tipb]    # icons only: the name of the button under the pointer
@@ -2056,7 +2062,7 @@ PROC draw_bar,64           # rcx = dc
  SCALE ecx,3
  lea r14d,[r14+rcx*2]
  SCALE r8d,2
- mov edx,[rip+clientw]
+ mov edx,[rip+barw]
  sub edx,r13d
  sub edx,r8d
  mov eax,[rbp+_tipx]
@@ -2148,11 +2154,14 @@ PROC bar_layout            # the bar for the current window width
  SCALE ecx,110             # room for "page / pages  ·  zoom"
  add ebx,ecx
  SCALE ecx,54
- cmp ebx,[rip+clientw]
+ cmp ebx,[rip+barw]
  jle 2f
  mov dword ptr [rip+tb_compact],1
  SCALE ecx,40
-2: mov [rip+tbh],ecx
+2: cmp qword ptr [rip+pn_host],0 # a pane: no toolbar of its own
+ je 21f
+ xor ecx,ecx
+21: mov [rip+tbh],ecx
  cmp dword ptr [rip+tab_n],2
  jb 3f
  SCALE eax,32              # the tab strip
@@ -2168,12 +2177,12 @@ PROC bar_down              # ecx, edx = pointer pressed in the bar
  mov dword ptr [rip+tip_on],0
  inv KillTimer,[rip+hwnd],4
  mov eax,[rip+tb_total]
- cmp eax,[rip+clientw]
+ cmp eax,[rip+barw]
  jg 2f
  inv bar_hit,r12,r13       # everything visible: act at once
  test eax,eax
  jz 9f
- inv command,eax
+ inv bar_cmd,eax
  LEAVE_
 2: inv KillTimer,[rip+hwnd],3 # it may slide: a click is decided when released
  mov [rip+dragx],r12d
@@ -2229,7 +2238,7 @@ PROC bar_up                # the bar is let go
  inv bar_hit,"dword ptr [rip+tb_x0]","dword ptr [rip+tb_y0]"
  test eax,eax
  jz 9f
- inv command,eax
+ inv bar_cmd,eax
  jmp 9f
 2: call now
  movapd xmm1,xmm0
@@ -2279,7 +2288,7 @@ PROC bar_wheel             # ecx = wheel delta over the bar -> eax = 1 when the 
  mov ebx,ecx
  xor eax,eax
  mov edx,[rip+tb_total]
- cmp edx,[rip+clientw]
+ cmp edx,[rip+barw]
  jle 9f
  inv KillTimer,[rip+hwnd],3
  SCALE eax,48
@@ -2687,7 +2696,11 @@ PROC on_paint,112
 3: inv LeaveCriticalSection,+g_lock
  inv draw_bar,rbx
  inv pn_mark,rbx
- inv BitBlt,r12,0,0,"dword ptr [rip+clientw]","dword ptr [rip+clienth]",rbx,0,0,0xCC0020
+ inv BitBlt,r12,0,0,"dword ptr [rip+barw]","dword ptr [rip+tbh]",rbx,0,0,0xCC0020 # the toolbar
+ mov esi,[rip+clienth]
+ sub esi,[rip+tbh]
+ inv BitBlt,r12,0,"dword ptr [rip+tbh]","dword ptr [rip+clientw]",rsi,rbx,0,"dword ptr [rip+tbh]",0xCC0020
+ call pn_check             # with panes: tools and state to the others
 9: inv EndPaint,[rip+hwnd],_ps
  LEAVE_
 PROC on_size               # ecx = width, edx = height
@@ -2703,7 +2716,10 @@ PROC on_size               # ecx = width, edx = height
  jne 2f
  inv CreateCompatibleDC,rbx
  mov [rip+backdc],rax
-2: inv CreateCompatibleBitmap,rbx,rsi,rdi
+2: mov r13d,[rip+pn_barw]   # the toolbar may reach past this pane
+ cmp r13d,esi
+ cmovl r13d,esi
+ inv CreateCompatibleBitmap,rbx,r13,rdi
  mov r12,rax
  inv SelectObject,[rip+backdc],rax
  mov rcx,[rip+backbmp]
@@ -2715,6 +2731,7 @@ PROC on_size               # ecx = width, edx = height
  inv EnterCriticalSection,+g_lock
  mov [rip+clientw],esi
  mov [rip+clienth],edi
+ mov [rip+barw],r13d
  call bar_layout
  call set_view
  inv LeaveCriticalSection,+g_lock
@@ -2751,8 +2768,12 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  jmp 9f
 15: inv edit_end,1         # clicking elsewhere commits the text
  jmp 9f
-2: inv SetFocus,[rip+hwnd]
- cmp r13d,[rip+tbh]
+2: cmp r13d,[rip+tbh]       # the window's toolbar: the keys stay in the pane it works on
+ jge 21f
+ cmp dword ptr [rip+pn_act],0
+ jne 22f
+21: inv SetFocus,[rip+hwnd]
+22: cmp r13d,[rip+tbh]
  jge 25f
  inv bar_down,r12,r13
  jmp 9f
@@ -3336,6 +3357,10 @@ PROC wndproc,0x120
  MSG 0x8016,.Lwp_pgather
  MSG 0x8017,.Lwp_pcount
  MSG 0x8018,.Lwp_pbecome
+ MSG 0x801A,.Lwp_pact
+ MSG 0x801B,.Lwp_pflush
+ MSG 0x801C,.Lwp_pbcast
+ MSG 0x801D,.Lwp_pisact
  MSG 0x204,.Lwp_rdown
 .Lwp_def:
  inv DefWindowProcW,rbx,rsi,rdi,[rbp+_l]
@@ -3388,6 +3413,7 @@ PROC wndproc,0x120
  inv edit_end,1
  jmp .Lwp_zero
 .Lwp_ldown:
+ mov edx,r14d
  call pn_focus
  inv pn_mouse,r13,r14
  test eax,eax
@@ -3401,6 +3427,7 @@ PROC wndproc,0x120
  inv on_up,r13,r14
  jmp .Lwp_zero
 .Lwp_mdown:
+ mov edx,r14d
  call pn_focus
  cmp dword ptr [rip+npages],0
  je .Lwp_zero
@@ -3451,20 +3478,30 @@ PROC wndproc,0x120
 .Lwp_nofocus:
  mov dword ptr [rip+space_on],0
  call set_cursor
-.Lwp_focus:                # with panes: the one with the keys is marked
- cmp qword ptr [rip+pn_host],0
- jne 2f
- cmp dword ptr [rip+pn_n],1
- jbe .Lwp_def
-2: call redraw
  jmp .Lwp_def
+.Lwp_focus:                # the keys: to the pane the toolbar works on, or the open editor
+ cmp qword ptr [rip+pn_host],0
+ jne 3f
+ cmp dword ptr [rip+pn_n],1
+ jbe 3f
+ mov eax,[rip+pn_act]
+ test eax,eax
+ jz 3f
+ lea rcx,[rip+pn_hw]
+ inv SetFocus,[rcx+rax*8]
+ jmp .Lwp_zero
+3: mov rcx,[rip+h_edit]
+ test rcx,rcx
+ jz .Lwp_def
+ inv SetFocus,rcx
+ jmp .Lwp_zero
 .Lwp_cmd:
  mov eax,edi
  shr eax,16
  jnz .Lwp_zero             # notifications from the EDIT child
  cmp edi,100
  je .Lwp_zero
- inv command,edi
+ inv bar_cmd,edi
  jmp .Lwp_zero
 .Lwp_cursor:
  cmp r12w,1                # HTCLIENT
@@ -3522,6 +3559,9 @@ PROC wndproc,0x120
  mov [r12+28],ecx
  jmp .Lwp_zero
 .Lwp_copy:
+ inv pn_copy,rdi,r12       # tools or state from a pane of the same window
+ test eax,eax
+ jnz .Lwp_ret
  inv on_copydata,r12
  jmp .Lwp_ret
 .Lwp_handed:
@@ -3531,6 +3571,7 @@ PROC wndproc,0x120
  inv on_handed2,r12
  jmp .Lwp_zero
 .Lwp_rdown:
+ mov edx,r14d
  call pn_focus
  jmp .Lwp_zero
 .Lwp_rup:                  # right button: the menu of a tab, or of what is under it
@@ -3580,6 +3621,19 @@ PROC wndproc,0x120
 .Lwp_pbecome:
  inv pn_join,rdi,r12
  jmp .Lwp_ret
+.Lwp_pact:
+ inv pn_actof,rdi
+ jmp .Lwp_zero
+.Lwp_pflush:
+ call pn_flush
+ jmp .Lwp_zero
+.Lwp_pbcast:
+ inv pn_bcast,rdi
+ jmp .Lwp_zero
+.Lwp_pisact:
+ mov [rip+pn_isact],edi
+ call redraw
+ jmp .Lwp_zero
 .Lwp_zero:
  xor eax,eax
 .Lwp_ret:
@@ -3660,7 +3714,7 @@ PROC tip_draw,96
  SCALE edi,4               # between title and description
  mov eax,[rbp+_d]          # the box, kept inside the window
  lea ecx,[r13+rsi*2]
- mov edx,[rip+clientw]
+ mov edx,[rip+barw]
  sub edx,ecx
  sub edx,r8d
  cmp eax,edx

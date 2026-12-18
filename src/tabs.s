@@ -781,7 +781,7 @@ PROC tab_dup,24            # ecx, edx = where a held tab was let go
  cmp rbx,r12
  je 5f
  cmp rbx,[rip+hwnd]
- je 8f                     # let go over itself
+ je 5f                     # over itself, away from the strip: a window of its own
  inv same_viewer,rbx
  test eax,eax
  jnz 3f

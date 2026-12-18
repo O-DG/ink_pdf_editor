@@ -1707,6 +1707,7 @@ PROC stamp_dialog          # the dialog; "stamp" there switches to stamp mode
  inv DialogBoxIndirectParamW,[rip+hinst],+dlg_stamp,[rip+hwnd],+stamp_proc,0
  mov ebx,eax
  call st_keep
+ inc dword ptr [rip+pn_stgen] # the other panes of the window read the stamp again
  cmp dword ptr [rip+st_ok],0
  jne 2f
  cmp dword ptr [rip+mode],M_STAMP # the stamp was deleted
