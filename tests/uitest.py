@@ -79,6 +79,10 @@ def peek(a,name,fmt='<i'):
     C.windll.psapi.EnumProcessModulesEx(h,m,32,C.byref(n),3)
     b=C.create_string_buffer(struct.calcsize(fmt));C.windll.kernel32.ReadProcessMemory(h,C.c_void_p(m[0]+SYM[name]),b,len(b),None)
     return struct.unpack(fmt,b.raw)[0]
+def poke(a,name,v,fmt='<i'):
+    m=(C.c_void_p*4)();n=W.DWORD();h=C.c_void_p(int(a.p._handle))
+    C.windll.psapi.EnumProcessModulesEx(h,m,32,C.byref(n),3);b=struct.pack(fmt,v)
+    C.windll.kernel32.WriteProcessMemory(h,C.c_void_p(m[0]+SYM[name]),b,len(b),None)
 fails=0
 def ok(c,msg):
     global fails
@@ -95,6 +99,7 @@ def test_pan():
     a=App(P('a.pdf'))
     for _ in range(5): a.wheel(120,1,500,400)
     ok(peek(a,'zoom','<d')>2,'ctrl+wheel zooms in')
+    a.post(0x100,0x20,0,.1);ok(peek(a,'space_on')==1,'Space held: the hand')                      # the view moves while Space is held
     ok(moved(a,[(600,500),(550,460),(450,380)],hold=.3)==(-150,-120),'zoomed in: drag pans 1:1')
     ok(moved(a,[(450,380),(550,460),(600,500)],hold=.3)==(150,120),'zoomed in: drag back')
     s=pos(a);a.drag([(600,600),(600,560),(600,520),(600,480),(600,440)],hold=0);time.sleep(2)
@@ -108,6 +113,7 @@ def test_pan():
     ok(peek(a,'zoom','<d')<.35,'ctrl+wheel zooms out')
     ok(moved(a,[(500,400),(560,430),(620,460)],hold=0)==(0,0),'document fits: locked on both axes')
     ok(abs(pos(a)[0]*2-(peek(a,'docw')-peek(a,'vieww')))<2,'and centred')
+    a.post(0x101,0x20,0,.1);ok(peek(a,'space_on')==0,'Space let go: no hand')
     a.kill()
 
 def edit(a,x,y,new,old=None):
@@ -362,11 +368,11 @@ def test_tabmove():
             tt=C.create_unicode_buffer(400);u.GetWindowTextW(b.h,tt,400);ok('a.pdf' in tt.value,'under its own name: '+tt.value)
             r=W.RECT();u.GetWindowRect(b.h,C.byref(r));p=W.POINT(X(1)+80,ch-60);u.ClientToScreen(a.h,C.byref(p));ok(r.left<p.x<r.right and r.top<p.y<r.bottom,'where it was let go')
             ok(T()==t0,'its temporary copy is gone')
-        old={h.value for h in viewers()};a.cmd(58,1);c=wait_new(old)
-        ok(c and peek(a,'tab_n')==1,'side by side: the open tab moves out')
+        old={h.value for h in viewers()};a.cmd(39,1);c=wait_new(old)
+        ok(c and peek(a,'tab_n')==1,'Ctrl+Shift+N: the open tab in a window of its own')
         if c:
-            others.append(c);ra=W.RECT();rc=W.RECT();u.GetWindowRect(a.h,C.byref(ra));u.GetWindowRect(c.h,C.byref(rc))
-            ok(ra.right<=rc.left+20 and abs(ra.top-rc.top)<4 and abs((ra.right-ra.left)-(rc.right-rc.left))<4,'left and right halves (%d..%d | %d..%d)'%(ra.left,ra.right,rc.left,rc.right))
+            others.append(c);ra=W.RECT();u.GetWindowRect(a.h,C.byref(ra));hw=(ra.right-ra.left)//2
+            u.SetWindowPos(c.h,0,ra.left+hw,ra.top,ra.right-ra.left-hw,ra.bottom-ra.top,0x14);time.sleep(.5);ra.right=ra.left+hw
             for h in(a.h,c.h): u.SetWindowPos(h,W.HWND(-1),0,0,0,0,0x13)   # nothing else on top where it is let go
             hand(c,P('ax.pdf'));y2=(peek(c,'tbh')+peek(c,'barh'))//2;sc=c.dpi/96;w2=min(int((peek(c,'clientw')-44*sc)/2),int(220*sc))
             p=W.POINT(ra.left+(ra.right-ra.left)//2,ra.top+(ra.bottom-ra.top)//2);u.ScreenToClient(c.h,C.byref(p))
@@ -386,6 +392,98 @@ def test_tabmove():
     for h in v: Ext(h).kill()
     for p_ in ps:
         if p_.poll() is None: p_.kill()
+
+def kids(a):                      # panes inside a window
+    r=[]
+    def cb(h,l):
+        c=C.create_unicode_buffer(64);u.GetClassNameW(W.HWND(h),c,64)
+        if c.value=='InkPdfViewer': r.append(W.HWND(h))
+        return 1
+    u.EnumChildWindows(a.h,C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)(cb),0);return r
+def wait_kid(a,old,t=8):
+    for _ in range(t*10):
+        n=[h for h in kids(a) if h.value not in old]
+        if n: time.sleep(1.5);return Ext(n[0])
+        time.sleep(.1)
+def gone(x,t=4):
+    for _ in range(t*10):
+        if C.windll.kernel32.WaitForSingleObject(C.c_void_p(x.p._handle),0)==0: return True
+        time.sleep(.1)
+    return False
+def test_panes():
+    print('--- panes');a=App(P('a.pdf'));hand(a,P('many.pdf'));xs=[]
+    def rc(x):
+        r=W.RECT();u.GetWindowRect(x.h,C.byref(r));p=W.POINT(0,0);u.ClientToScreen(a.h,C.byref(p));return r.left-p.x,r.top-p.y,r.right-p.x,r.bottom-p.y
+    try:
+        W_=peek(a,'pn_W');H_=peek(a,'pn_H')
+        a.cmd(65,1);b=wait_kid(a,set())
+        ok(b and peek(a,'pn_n')==2 and peek(a,'tab_n')==1 and peek(b,'npages')==40 and peek(a,'npages')==3,'split right: the open tab in a pane beside')
+        if not b: return
+        xs.append(b);r=rc(b);cw=peek(a,'clientw');g=r[0]-cw
+        ok(0<g<20 and abs(r[2]-W_)<2 and r[1]==0 and abs(r[3]-H_)<2 and abs((r[2]-r[0])-cw)<3 and peek(a,'clienth')==H_,'left and right halves of the window (%r, %d)'%(r,cw))
+        x=cw+g//2;a.post(0x200,0,a.xy(x,300),.2);a.post(0x201,1,a.xy(x,300),.1);a.post(0x200,1,a.xy(x-80,300),.1);a.post(0x200,1,a.xy(x-150,300),.3);a.post(0x202,0,a.xy(x-150,300),.8)
+        r=rc(b);ok(abs(peek(a,'clientw')-(cw-150))<2 and abs(r[0]-(cw-150+g))<2 and abs(r[2]-W_)<2,'the bar between them drags: both change size')
+        b.click(600,400,.5);ok(peek(b,'tab_n')==1,'a click in the pane')
+        b.cmd(66,1);c=wait_kid(a,{b.h.value})
+        ok(c and peek(a,'pn_n')==3 and peek(a,'pn_dir')==1 and peek(c,'npages')==40 and peek(b,'npages')==40,'one tab, saved: the same file in a pane below')
+        if c:
+            xs.append(c);rb=rc(b);rc_=rc(c);ok(rb[0]==0 and rc_[0]==0 and rb[3]<rc_[1] and abs(rc_[3]-H_)<2 and abs(rb[2]-W_)<2,'now one above the other: %r %r'%(rb,rc_))
+            a.shot(os.path.join(os.environ.get('INKPDF_SHOTS',tmp),'panes.png'))
+            c.cmd(71,1.5);ok(u.GetAncestor(c.h,2)==c.h.value and peek(a,'pn_n')==2 and peek(c,'pn_host','<Q')==0,'a pane becomes a window of its own')
+            a.cmd(69,2);ok(u.GetAncestor(c.h,2)==a.h.value and peek(a,'pn_n')==3,'other windows join as panes')
+            c.cmd(67,2);ok(gone(c) and peek(a,'pn_n')==2 and peek(a,'tab_n')==2,'closing a pane: its tab goes to the first one')
+        old={h.value for h in viewers()};a.cmd(39,1);d=wait_new(old)
+        ok(d and peek(a,'tab_n')==1,'a tab in a window of its own again')
+        if d:
+            xs.append(d);a.cmd(68,2);ok(gone(d) and peek(a,'tab_n')==2,'other windows join as tabs')
+        a.cmd(67,2);ok(gone(b) and peek(a,'pn_n')==1 and peek(a,'tab_n')==3 and peek(a,'clientw')==W_,'all panes closed: their tabs here, the whole window again')
+        a.cmd(65,1);e=wait_kid(a,set())
+        if e:
+            xs.append(e);u.PostMessageW(a.h,0x10,0,0);ok(gone(e) and gone(a),'closing the window closes its panes')
+    finally:
+        for x in xs: x.kill()
+        a.kill()
+
+def obrec(a,i):                    # an object found on a page: stream, kind, user box
+    b=C.create_string_buffer(80);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['ob_list']+80*i),b,80,None)
+    return struct.unpack_from('<2I4d',b.raw)
+def base(a):
+    m=(C.c_void_p*4)();n=W.DWORD();C.windll.psapi.EnumProcessModulesEx(C.c_void_p(int(a.p._handle)),m,32,C.byref(n),3);return m[0]
+def menu(a,x,y,downs,t=1.2):       # right button, then the keyboard in the menu: Down n times or a letter
+    a.post(0x205,0,a.xy(x,y),.6)
+    if isinstance(downs,str): a.post(0x100,ord(downs),0,t);return
+    for _ in range(downs): a.post(0x100,0x28,0,.08)
+    a.post(0x100,0x0D,0,t)
+def test_select():
+    print('--- select');a=App(P('a.pdf'));X=a.dx;L=lambda:peek(a,'doclen','<Q')
+    ok(peek(a,'mode')==10,'no tool at first')
+    a.cmd(12);a.drag([(300+X,560),(340+X,520),(380+X,600)]);a.cmd(12);ok(peek(a,'mode')==10,'the pen again: no tool')
+    a.cmd(13);a.drag([(500+X,300),(560+X,330)]);a.cmd(9);ok(peek(a,'mode')==10,'Esc: no tool');n=L()
+    y=peek(a,'scrolly');a.drag([(700+X,700),(650+X,650),(600+X,600)]);ok(peek(a,'scrolly')==y and L()==n,'dragging empty paper does nothing')
+    a.post(0x100,0x20);a.drag([(700+X,700),(650+X,650),(600+X,600)]);a.post(0x101,0x20)
+    ok(peek(a,'scrolly')!=y,'with Space held it moves the view');a.cmd(52,1)
+    a.post(0x200,0,a.xy(340+X,521),.4);ok(peek(a,'ob_hov')>=0,'a pen stroke under the pointer: shown')
+    a.post(0x200,0,a.xy(420+X,420),.4);ok(peek(a,'ob_hov')==-1,'next to it: nothing')
+    a.click(340+X,521);i=peek(a,'ob_sel');ok(i>=0 and obrec(a,i)[1]==2,'a click selects the stroke');r0=obrec(a,i)
+    a.drag([(340+X,521),(360+X,541),(400+X,561)]);time.sleep(.5);a.post(0x200,0,a.xy(400+X,561),.4)
+    i=peek(a,'ob_sel');r1=obrec(a,i) if i>=0 else r0
+    ok(L()>n and i>=0 and abs((r1[2]-r0[2])-(r1[4]-r0[4]))<.01 and r1[2]-r0[2]>10,'dragged: moved, still selected')
+    h=peek(a,'hist_i');a.cmd(20,1);a.post(0x200,0,a.xy(300+X,300),.3);ok(peek(a,'hist_i')==h-1,'undo takes it back');a.cmd(21,1)
+    a.post(0x200,0,a.xy(530+X,315),.4);a.click(530+X,315);i=peek(a,'ob_sel');ok(i>=0 and obrec(a,i)[1]==3,'a highlight selects too')
+    from ctypes import wintypes
+    rc=wintypes.RECT();k=peek(a,'ob_n');n=L()
+    a.post(0x100,0x2E,0,1);a.post(0x200,0,a.xy(300+X,300),.4);ok(peek(a,'ob_n')==k-1 and L()>n,'Del removes it')
+    a.click(400+X,561);i=peek(a,'ob_sel');a.post(0x100,0x27,0,1);a.post(0x200,0,a.xy(300+X,300),.4);r2=obrec(a,peek(a,'ob_sel'))
+    ok(r2[2]>r1[2],'arrow key nudges it')
+    menu(a,400+X,561,2);a.post(0x200,0,a.xy(300+X,300),.4);i=peek(a,'ob_sel')
+    f=save(a,'sel.pdf');b=open(f,'rb').read();ok(b' RG' in b and check_pdf.load(f) is not None,'menu: another colour for it')
+    np_=peek(a,'npages');menu(a,500+X,700,'D');ok(peek(a,'npages')==np_-1,'menu: the page is deleted')
+    a.cmd(20,1.5);ok(peek(a,'npages')==np_,'undo brings it back')
+    menu(a,500+X,700,'R',1.5);f=save(a,'rot.pdf');ok(b'/Rotate 90' in open(f,'rb').read(),'menu: page turned right')
+    im0=a.shot();poke(a,'hotbtn',1);a.post(0x113,4,0,.5)            # rested on the first button (the real pointer stays the user's)
+    im=a.shot();ok(peek(a,'tip_on')==1 and ImageChops.difference(im0,im).getbbox() is not None,'resting on a button shows its tip')
+    a.post(0x2A3,0,0,.4);ok(peek(a,'tip_on')==0 and peek(a,'hotbtn')==0,'and it goes away')
+    a.kill()
 
 def test_stamp():
     """Leaves the stamps kept in %APPDATA% and HKCU as it found them"""
@@ -442,6 +540,19 @@ def test_stamp():
         f=save(a,'stamp.pdf');check_pdf.load(f);b=open(f,'rb').read()
         ok(b.count(b'/Subtype /Image')==2 and b'/SMask' in b and b.count(b' Do\nQ')==2,'one image with a soft mask, drawn twice')
         a.cmd(20,1);a.cmd(20,1);ok(peek(a,'doclen','<Q')==n0,'undo removes them')
+        a.click(x,y,1.5);a.cmd(9);ok(peek(a,'mode')==10,'Esc: no tool')        # the stamp on the page: select, resize, colour
+        a.post(0x200,0,a.xy(x,y),.3);a.click(x,y,.6);i=peek(a,'ob_sel');ok(i>=0 and obrec(a,i)[1]==1,'a click selects the stamp')
+        def handles():
+            import numpy as np;A=np.array(a.shot())[:,:,:3];m=(A[:,:,0]==0x28)&(A[:,:,1]==0x78)&(A[:,:,2]==0xD0);ys,xs=np.nonzero(m)
+            return xs.min(),ys.min(),xs.max(),ys.max()
+        x0,y0,x1,y1=handles();w0=obrec(a,i)[4]-obrec(a,i)[2];h0=obrec(a,i)[5]-obrec(a,i)[3]
+        a.drag([(x1-4,y1-4),(x1+10,y1+20),(x1+40,y1+60)]);time.sleep(1);a.post(0x200,0,a.xy(x,y),.3);i=peek(a,'ob_sel');r=obrec(a,i)
+        ok(i>=0 and r[4]-r[2]>w0*1.2 and abs((r[4]-r[2])/(r[5]-r[3])-w0/h0)<.03,'a corner drag makes it larger, the same shape (%.0f -> %.0f)'%(w0,r[4]-r[2]))
+        menu(a,x,y,2,2);a.post(0x200,0,a.xy(x,y),.3);i=peek(a,'ob_sel');r2=obrec(a,i) if i>=0 else None
+        f=save(a,'tone.pdf');b=open(f,'rb').read();check_pdf.load(f)
+        ok(r2 and r2[1]==1 and abs(r2[2]-r[2])<.5 and abs(r2[4]-r[4])<.5 and b'/InkTone 1' in b,'menu: grey, in the same place, still selected')
+        n3=peek(a,'doclen','<Q');menu(a,x,y,3,2);ok(peek(a,'doclen','<Q')>n3 and peek(a,'sl_cur')==0,'menu: red, the stamp of the tool unchanged')
+        a.post(0x100,0x2E,0,1);a.post(0x200,0,a.xy(x,y),.3);ok(peek(a,'ob_n')==0,'Del removes the stamp')
         drop(a,['sign.png'],600,400);h=dlg();ok(h and peek(a,'sl_n')==2 and peek(a,'sl_cur')==0 and peek(a,'st_w')==200 and len(files())==2,'a second picture comes first in the list')
         lb=W.HWND(u.GetDlgItem(h,309));ok(u.SendMessageW(lb,0x18B,0,0)==2,'the list shows both')
         u.SendMessageW(lb,0x186,1,0);u.SendMessageW(h,0x111,(1<<16)|309,lb);ok(peek(a,'sl_cur')==1 and peek(a,'st_w')==300 and peek(a,'st_tone')==0,'picking the first one again')
@@ -472,7 +583,7 @@ for n in _cn:
     try: _cv[n]=winreg.QueryValueEx(_ck,n)[0]
     except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

@@ -173,7 +173,6 @@ buttons:
  BTN 60,46,0xE8A0,"페이지"
  BTN 35,54,0xF0E2,"전체보기"
  BTN 0,11,0,""
- BTN 10,46,0xE7C2,"이동"
  BTN 11,46,0xE8D2,"텍스트"
  BTN 12,46,0xE76D,"펜"
  BTN 13,50,0xE7E6,"형광펜"
@@ -200,11 +199,90 @@ buttons:
  BTN 70,54,0xE896,"업데이트"
  BTN 0xFFFF,0,0,""
  .p2align 5
+# toolbar tips: id, title with its shortcut, what it does
+.p2align 1
+tips:
+ .short 1
+ .asciz "열기   Ctrl+O"
+ .asciz "PDF 파일을 엽니다. 문서가 열려 있으면 새 탭으로 열고, 여러 파일을 한꺼번에 고를 수 있습니다."
+ .short 2
+ .asciz "저장   Ctrl+S"
+ .asciz "편집한 내용을 지금 파일에 저장합니다."
+ .short 3
+ .asciz "다른 이름으로 저장   Ctrl+Shift+S"
+ .asciz "다른 파일 이름이나 위치에 저장합니다."
+ .short 61
+ .asciz "병합   Ctrl+M"
+ .asciz "여러 PDF의 순서를 정해 하나로 합칩니다."
+ .short 60
+ .asciz "페이지 패널   F4"
+ .asciz "왼쪽 썸네일 패널을 보이거나 숨깁니다. 썸네일을 끌면 쪽 순서가 바뀝니다."
+ .short 35
+ .asciz "전체보기   G"
+ .asciz "모든 쪽을 한눈에 봅니다. 쪽을 누르면 그 쪽으로 갑니다."
+ .short 11
+ .asciz "텍스트   T"
+ .asciz "글자를 누르면 그 줄을 고치고, 빈 곳을 누르면 새 글을 씁니다. 다시 누르거나 Esc를 누르면 도구가 풀립니다."
+ .short 12
+ .asciz "펜   P"
+ .asciz "문서 위에 자유롭게 그립니다. 다시 누르거나 Esc를 누르면 도구가 풀립니다."
+ .short 13
+ .asciz "형광펜   H"
+ .asciz "끌어서 영역을 형광색으로 칠합니다. 다시 누르거나 Esc를 누르면 도구가 풀립니다."
+ .short 14
+ .asciz "도장   S"
+ .asciz "도장·서명 그림을 찍습니다. 누르면 찍히고 끌면 원하는 크기로 찍힙니다. 도장 모드에서 한 번 더 누르면 설정 창이 열립니다."
+ .short 40
+ .asciz "색 1"
+ .asciz "펜·텍스트 색입니다(형광펜은 따로). 고른 색을 한 번 더 누르면 팔레트가 열립니다."
+ .short 41
+ .asciz "색 2"
+ .asciz "펜·텍스트 색입니다(형광펜은 따로). 고른 색을 한 번 더 누르면 팔레트가 열립니다."
+ .short 42
+ .asciz "색 3"
+ .asciz "펜·텍스트 색입니다(형광펜은 따로). 고른 색을 한 번 더 누르면 팔레트가 열립니다."
+ .short 43
+ .asciz "색 4"
+ .asciz "펜·텍스트 색입니다(형광펜은 따로). 고른 색을 한 번 더 누르면 팔레트가 열립니다."
+ .short 44
+ .asciz "가늘게 · 작게"
+ .asciz "펜 굵기와 새 글의 글자 크기를 줄입니다."
+ .short 46
+ .asciz "굵게 · 크게"
+ .asciz "펜 굵기와 새 글의 글자 크기를 키웁니다."
+ .short 47
+ .asciz "굵게   Ctrl+B"
+ .asciz "새로 쓰는 글을 굵게 합니다."
+ .short 48
+ .asciz "기울임   Ctrl+I"
+ .asciz "새로 쓰는 글을 기울입니다."
+ .short 49
+ .asciz "밑줄   Ctrl+U"
+ .asciz "새로 쓰는 글에 밑줄을 긋습니다."
+ .short 20
+ .asciz "실행 취소   Ctrl+Z"
+ .asciz "마지막 편집을 되돌립니다."
+ .short 21
+ .asciz "다시 실행   Ctrl+Y"
+ .asciz "되돌린 편집을 다시 합니다."
+ .short 30
+ .asciz "축소   Ctrl+-"
+ .asciz "작게 봅니다. Ctrl을 누른 채 휠을 돌려도 됩니다."
+ .short 31
+ .asciz "확대   Ctrl++"
+ .asciz "크게 봅니다. Ctrl을 누른 채 휠을 돌려도 됩니다."
+ .short 32
+ .asciz "창에 맞춤   Ctrl+0"
+ .asciz "쪽 전체가 창에 들어오게 봅니다."
+ .short 70
+ .asciz "업데이트"
+ .asciz "새 버전이 있는지 확인하고 설치합니다."
+ .short 0xFFFF
 keymap:                    # key | 0x100 ctrl | 0x200 shift, command
  .short 0x14F,1, 0x153,2, 0x353,3, 0x15A,20, 0x159,21, 0x35A,21
  .short 0x6B,31, 0xBB,31, 0x16B,31, 0x1BB,31, 0x6D,30, 0xBD,30, 0x16D,30, 0x1BD,30
  .short 0x30,32, 0x130,32, 0x60,32, 0x31,34, 0x131,34, 0x32,33, 0x132,33
- .short 0x56,10, 0x54,11, 0x50,12, 0x48,13, 0x53,14, 0x47,35, 0x157,36, 0x109,37, 0x309,38, 0x34E,39, 0x1DC,58, 0x142,47, 0x149,48, 0x155,49, 0x1B,9, 0x0D,63, 0x14D,61, 0x73,60
+ .short 0x56,10, 0x54,11, 0x50,12, 0x48,13, 0x53,14, 0x47,35, 0x157,36, 0x109,37, 0x309,38, 0x34E,39, 0x1DC,58, 0x3DC,66, 0x34D,68, 0x2E,59, 0x142,47, 0x149,48, 0x155,49, 0x1B,9, 0x0D,63, 0x14D,61, 0x73,60
  .short 0x21,50, 0x22,51, 0x24,52, 0x23,53, 0x26,54, 0x28,55, 0x25,56, 0x27,57, 0,0
  .p2align 1
 dlgfilter:
@@ -424,6 +502,9 @@ pancur: .long -1
  VAR curx,4
  VAR cury,4
  VAR hotbtn,4
+ VAR tip_on,4
+ VAR tip_t,240
+ VAR tip_s,800
  .p2align 3
  VAR tb_v                  # toolbar swipe: speed, time, position while sliding
  VAR tb_t

@@ -772,12 +772,25 @@ PROC tab_dup,24            # ecx, edx = where a held tab was let go
  jb 8f
  inv ClientToScreen,[rip+hwnd],_pt
  inv WindowFromPoint,[rbp+_pt]
- test rax,rax
- jz 5f
- inv GetAncestor,rax,2     # GA_ROOT
  mov rbx,rax
- cmp rbx,[rip+hwnd]
+ inv GetDesktopWindow
+ mov r12,rax
+ mov esi,8
+2: test rbx,rbx            # the nearest viewer window: a pane or a window
+ jz 5f
+ cmp rbx,r12
  je 5f
+ cmp rbx,[rip+hwnd]
+ je 8f                     # let go over itself
+ inv same_viewer,rbx
+ test eax,eax
+ jnz 3f
+ inv GetAncestor,rbx,1     # GA_PARENT
+ mov rbx,rax
+ dec esi
+ jnz 2b
+ jmp 5f
+3:
  inv same_viewer,rbx
  test eax,eax
  jz 5f
@@ -955,32 +968,6 @@ PROC tab_spawn,48
  call message
 8: xor eax,eax
  LEAVE_
-# tab_frame: -> eax, edx, r8d, r9d = how far the window rectangle reaches past the visible
-#  frame: left, top, right, bottom
-PROC tab_frame,48
- LOC _w,0
- LOC _f,16
- xor eax,eax
- mov [rbp+_f],rax
- mov [rbp+_f+8],rax
- inv GetWindowRect,[rip+hwnd],_w
- inv DwmGetWindowAttribute,[rip+hwnd],9,_f,16 # DWMWA_EXTENDED_FRAME_BOUNDS
- xor ecx,ecx
- xor edx,edx
- xor r8d,r8d
- xor r9d,r9d
- test eax,eax
- jnz 8f
- mov ecx,[rbp+_f]
- sub ecx,[rbp+_w]
- mov edx,[rbp+_f+4]
- sub edx,[rbp+_w+4]
- mov r8d,[rbp+_w+8]
- sub r8d,[rbp+_f+8]
- mov r9d,[rbp+_w+12]
- sub r9d,[rbp+_f+12]
-8: mov eax,ecx
- LEAVE_
 # tab_newwin: ecx, edx = screen point: the open tab in a window of its own, its tab there
 PROC tab_newwin,32
  LOC _w,0
@@ -1019,55 +1006,6 @@ PROC tab_detach            # the open tab in a new window, a little lower and to
  add edi,[rbx+4]
  inv tab_newwin,rsi,rdi
  LEAVE_
-# tab_split: the open tab on the right half of the screen, the others on the left
-PROC tab_split,80
- LOC _mi,0
- LOC _l,40
- LOC _t,44
- LOC _r,48
- LOC _b,52
- cmp dword ptr [rip+tab_n],2
- jae 2f
- STR rcx,"나란히 보려면 탭이 두 개 이상 열려 있어야 합니다."
- call message
- LEAVE_
-2: inv IsZoomed,[rip+hwnd]
- test eax,eax
- jz 3f
- inv ShowWindow,[rip+hwnd],9
-3: inv MonitorFromWindow,[rip+hwnd],2
- mov dword ptr [rbp+_mi],40
- inv GetMonitorInfoW,rax,_mi
- test eax,eax
- jz 9f
- call tab_frame
- mov [rbp+_l],eax
- mov [rbp+_t],edx
- mov [rbp+_r],r8d
- mov [rbp+_b],r9d
- mov r12d,[rbp+_mi+28]     # work area: width, half, height
- sub r12d,[rbp+_mi+20]
- mov r13d,r12d
- shr r13d,1
- mov r14d,[rbp+_mi+32]
- sub r14d,[rbp+_mi+24]
- add r14d,[rbp+_t]
- add r14d,[rbp+_b]
- mov esi,[rbp+_mi+24]      # top
- sub esi,[rbp+_t]
- mov edi,[rbp+_mi+20]      # left
- sub edi,[rbp+_l]
- mov r15d,r13d
- add r15d,[rbp+_l]
- add r15d,[rbp+_r]
- inv SetWindowPos,[rip+hwnd],0,rdi,rsi,r15,r14,0x14
- add edi,r13d              # the right half
- mov r15d,r12d
- sub r15d,r13d
- add r15d,[rbp+_l]
- add r15d,[rbp+_r]
- inv tab_spawn,rdi,rsi,r15,r14
-9: LEAVE_
 # win_args: rcx = argv, edx = argc. "/win x y w h flags file name": started for a tab moved out
 PROC win_args
  mov rsi,rcx
@@ -1151,9 +1089,8 @@ PROC tab_menu,24
  STR rcx,"새 창으로 분리(&W)\tCtrl+Shift+N"
  call u8w
  inv AppendMenuW,rbx,0,39,rax
- STR rcx,"오른쪽에 나란히 보기(&S)\tCtrl+\\"
- call u8w
- inv AppendMenuW,rbx,0,58,rax
+ inv AppendMenuW,rbx,0x800,0,0
+ call pn_menu
  inv AppendMenuW,rbx,0x800,0,0
  STR rcx,"탭 닫기(&C)\tCtrl+W"
  call u8w

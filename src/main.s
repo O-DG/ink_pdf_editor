@@ -18,6 +18,7 @@
 .set D_BAR,9               # toolbar held: click or swipe
 .set D_STAMP,10            # stamp pressed: click or box
 .set D_TAB,11              # a tab held: click, new place, or away
+.set D_OBJ,12              # an object held (select.s): moved or resized
 
 .globl start
 PROC start,128
@@ -95,6 +96,7 @@ PROC start,128
  inv tab_lock,r12,"dword ptr [rbp+_msg]"  # one start at a time: two may come at once
  inv fwd_files,r12,"dword ptr [rbp+_msg]"
  inv win_args,r12,"dword ptr [rbp+_msg]"
+ inv pn_args,r12,"dword ptr [rbp+_msg]"
 16: inv RegisterClassExW,_wc
  inv GetSystemMetrics,16   # wide enough for every button with its name, if the screen is
  mov r12d,1340
@@ -115,7 +117,11 @@ PROC start,128
  mov r13d,[rax+12]
 17: inv CreateWindowExW,0x10,rsi,0,0x02CF0000,r14,r15,r12,r13,0,0,rbx,0
  mov rbx,rax
- inv ShowWindow,rbx,1
+ mov rcx,[rip+pn_arghost]  # started for a pane: into that window first
+ test rcx,rcx
+ jz 171f
+ inv pn_join,rcx,"dword ptr [rip+pn_argdir]"
+171: inv ShowWindow,rbx,1
  call tab_unlock
  call upd_startup
  cmp dword ptr [rip+win_on],0
@@ -1187,7 +1193,12 @@ PROC hover                 # ecx, edx = client point
  cmp qword ptr [rip+h_edit],0
  jne 9f
  cmp dword ptr [rip+mode],M_TEXT
+ je 15f
+ cmp dword ptr [rip+mode],M_HAND # no tool: text can be pointed at as well
  jne 7f
+ cmp dword ptr [rip+space_on],0
+ jne 7f
+15:
  cmp edx,[rip+barh]
  jl 7f
  call pick_page
@@ -1532,7 +1543,9 @@ PROC command               # ecx = id
  je 15f
  inv overview,~0           # leaves the overview first
  jmp 9f
-15: mov ebx,M_HAND
+15: mov dword ptr [rip+ob_sel],-1 # the selection goes
+ mov dword ptr [rip+ob_selpg],-1
+ mov ebx,M_HAND
  cmp dword ptr [rip+mg_on],0
  je 2f
  mov ebx,64
@@ -1555,7 +1568,15 @@ PROC command               # ecx = id
  jmp 9f
 2: cmp ebx,36               # tabs: close, next, previous
  jne 2f
- inv tab_close,"dword ptr [rip+tab_cur]"
+ cmp qword ptr [rip+pn_host],0 # an empty pane: the pane closes
+ je 22f
+ cmp dword ptr [rip+npages],0
+ jne 22f
+ cmp dword ptr [rip+tab_n],1
+ ja 22f
+ inv DestroyWindow,[rip+hwnd]
+ jmp 9f
+22: inv tab_close,"dword ptr [rip+tab_cur]"
  jmp 9f
 2: cmp ebx,37
  jne 2f
@@ -1571,11 +1592,14 @@ PROC command               # ecx = id
  jne 9f
  call tab_detach
  jmp 9f
-2: cmp ebx,58              # side by side
- jne 2f
- cmp dword ptr [rip+mg_on],0
- jne 9f
- call tab_split
+2: cmp ebx,58              # panes: Ctrl+\ side by side
+ je 21f
+ lea eax,[rbx-65]
+ cmp eax,6
+ ja 2f
+ cmp eax,5
+ je 2f
+21: call pn_command
  jmp 9f
 2: cmp dword ptr [rip+mg_on],0 # the merge list is modal
  jne 9f
@@ -1665,6 +1689,31 @@ PROC command               # ecx = id
  jne 2f
  inv goto_page,MAXPAGES
  jmp 9f
+2: cmp ebx,59              # Del: the selected object goes
+ jne 2f
+ mov eax,2
+ call ob_change
+ jmp 9f
+2: lea eax,[rbx-54]        # arrows move a selected object by a pixel
+ cmp eax,3
+ ja 2f
+ xor ecx,ecx
+ xor edx,edx
+ cmp ebx,54
+ jne 21f
+ dec edx
+21: cmp ebx,55
+ jne 22f
+ inc edx
+22: cmp ebx,56
+ jne 23f
+ dec ecx
+23: cmp ebx,57
+ jne 24f
+ inc ecx
+24: call ob_nudge
+ test eax,eax
+ jnz 9f
 2: SCALE esi,80
  cmp ebx,54
  jne 2f
@@ -1688,8 +1737,12 @@ PROC command               # ecx = id
  sub eax,M_HAND
  cmp eax,3
  ja 2f
- mov [rip+mode],ebx
+ cmp ebx,[rip+mode]        # the tool again: no tool
+ jne 81f
+ mov ebx,M_HAND
+81: mov [rip+mode],ebx
  mov dword ptr [rip+hov_on],0
+ mov dword ptr [rip+ob_hov],-1
 2: lea eax,[rbx-40]
  cmp eax,3
  ja 2f
@@ -1976,7 +2029,13 @@ PROC draw_bar,64           # rcx = dc
 83: mov rbx,[rbp+_tipb]    # icons only: the name of the button under the pointer
  test rbx,rbx
  jz 9f
- cmp dword ptr [rip+tb_compact],0
+ cmp dword ptr [rip+drag],D_NONE
+ jne 9f
+ cmp dword ptr [rip+tip_on],0 # rested on it: name, shortcut and what it does
+ je 86f
+ inv tip_draw,r12,rbx,"dword ptr [rbp+_tipx]"
+ LEAVE_
+86: cmp dword ptr [rip+tb_compact],0
  je 9f
  cmp byte ptr [rbx+8],0
  je 9f
@@ -2106,6 +2165,8 @@ PROC bar_layout            # the bar for the current window width
 PROC bar_down              # ecx, edx = pointer pressed in the bar
  mov r12d,ecx
  mov r13d,edx
+ mov dword ptr [rip+tip_on],0
+ inv KillTimer,[rip+hwnd],4
  mov eax,[rip+tb_total]
  cmp eax,[rip+clientw]
  jg 2f
@@ -2514,6 +2575,7 @@ PROC paint_overlay,64      # rcx = dc
  inv PatBlt,r12,"dword ptr [rbp+_rc]","dword ptr [rbp+_rc+4]",r9,rax,0xA000C9 # PATAND
  call .Lov_free
 5: inv paint_stamp,r12
+ inv paint_sel,r12
  call thumb                # scroll thumb
  test eax,eax
  jz 9f
@@ -2624,6 +2686,7 @@ PROC on_paint,112
  inv DrawTextW,rbx,rax,~0,_rc,0x25
 3: inv LeaveCriticalSection,+g_lock
  inv draw_bar,rbx
+ inv pn_mark,rbx
  inv BitBlt,r12,0,0,"dword ptr [rip+clientw]","dword ptr [rip+clienth]",rbx,0,0,0xCC0020
 9: inv EndPaint,[rip+hwnd],_ps
  LEAVE_
@@ -2732,11 +2795,15 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  mov [rip+ov_px],r12d
  mov [rip+ov_py],r13d
  jmp 5f
-41: inv GetKeyState,32     # Space = temporary hand
+41: cmp dword ptr [rip+space_on],0 # Space held: the pointer moves the view
+ jne 5f
+ inv GetKeyState,32
  test ax,ax
  js 5f
  cmp dword ptr [rip+mode],M_HAND
  jne 6f
+ inv sel_down,r12,r13      # no tool: objects and text
+ jmp 9f
 5: inv pan_start,r12,r13
  jmp 9f
 6: cmp dword ptr [rip+mode],M_TEXT
@@ -2813,8 +2880,12 @@ PROC on_move,16            # ecx, edx
  call redraw
  LEAVE_
 66: cmp eax,D_TAB
- jne 64f
+ jne 67f
  inv tab_dmove,r12,r13
+ LEAVE_
+67: cmp eax,D_OBJ
+ jne 64f
+ inv sel_move,r12,r13
  LEAVE_
 64: cmp eax,D_PTHUMB
  jb 65f
@@ -2824,6 +2895,7 @@ PROC on_move,16            # ecx, edx
  cmp eax,[rip+hotbtn]
  je 7f
  mov [rip+hotbtn],eax
+ call tip_reset             # its tip after a moment
  call track_leave
  call redraw
 7: cmp dword ptr [rip+mg_on],0
@@ -2842,7 +2914,17 @@ PROC on_move,16            # ecx, edx
  call track_leave
  call redraw
  LEAVE_
-76: inv hover,r12,r13
+76: call sel_ok            # no tool: objects first, then text
+ jne 77f
+ inv sel_hover,r12,r13
+ test eax,eax
+ jz 77f
+ cmp dword ptr [rip+hov_on],0
+ je 9f
+ mov dword ptr [rip+hov_on],0
+ call redraw
+ LEAVE_
+77: inv hover,r12,r13
  LEAVE_
 2: # drag = the paper follows the pointer; remember the speed for the flick
  sub ecx,[rip+dragx]
@@ -2903,8 +2985,12 @@ PROC on_up,48              # ecx, edx
  inv stamp_up,r12,r13
  jmp 9f
 16: cmp ebx,D_TAB
- jne 15f
+ jne 17f
  inv tab_dup,r12,r13
+ jmp 9f
+17: cmp ebx,D_OBJ
+ jne 15f
+ call sel_up
  jmp 9f
 15: cmp ebx,D_PTHUMB
  jb 2f
@@ -3110,12 +3196,31 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  call hover
 9: LEAVE_
 PROC set_cursor
+ call pn_cursor            # over a bar between panes
+ mov edx,eax
+ test eax,eax
+ jnz 8f
  mov edx,32512
  cmp dword ptr [rip+drag],D_PAN
  jne 2f
  mov edx,32646
  jmp 8f
 2: mov eax,[rip+cury]
+ cmp eax,[rip+barh]
+ jl 8f
+ mov eax,[rip+curx]
+ cmp eax,[rip+viewx]
+ jl 8f
+ call sel_cursor
+ mov edx,eax
+ test eax,eax
+ jnz 8f
+ mov edx,32512
+ cmp dword ptr [rip+space_on],0
+ je 21f
+ mov edx,32649
+ jmp 8f
+21: mov eax,[rip+cury]
  cmp eax,[rip+barh]
  jl 8f
  cmp dword ptr [rip+npages],0
@@ -3132,7 +3237,10 @@ PROC set_cursor
 3: cmp eax,M_TEXT
  jne 4f
  mov edx,32513
-4: cmp eax,M_PEN
+4: cmp eax,M_HAND
+ jne 41f
+ mov edx,32512             # no tool: the arrow
+41: cmp eax,M_PEN
  jb 8f
  mov edx,32515
 8: inv LoadCursorW,0,rdx
@@ -3206,6 +3314,9 @@ PROC wndproc,0x120
  MSG 0x20A,.Lwp_wheel
  MSG 0x20E,.Lwp_hwheel
  MSG 0x100,.Lwp_key
+ MSG 0x101,.Lwp_keyup
+ MSG 8,.Lwp_nofocus
+ MSG 7,.Lwp_focus
  MSG 0x111,.Lwp_cmd
  MSG 0x20,.Lwp_cursor
  MSG 5,.Lwp_size
@@ -3219,16 +3330,29 @@ PROC wndproc,0x120
  MSG 0x8012,.Lwp_handed2
  MSG 0x205,.Lwp_rup
  MSG 2,.Lwp_destroy
+ MSG 0x8013,.Lwp_pjoin
+ MSG 0x8014,.Lwp_pfloat
+ MSG 0x8015,.Lwp_pleave
+ MSG 0x8016,.Lwp_pgather
+ MSG 0x8017,.Lwp_pcount
+ MSG 0x8018,.Lwp_pbecome
+ MSG 0x204,.Lwp_rdown
 .Lwp_def:
  inv DefWindowProcW,rbx,rsi,rdi,[rbp+_l]
  jmp .Lwp_ret
 .Lwp_move:
+ inv pn_mouse,r13,r14      # the bars between panes
+ test eax,eax
+ jnz .Lwp_zero
  inv on_move,r13,r14
  jmp .Lwp_zero
 .Lwp_paint:
  call on_paint
+ call pn_paint
  jmp .Lwp_zero
 .Lwp_timer:
+ cmp edi,4
+ je .Lwp_tip
  cmp edi,2
  je .Lwp_auto
  cmp edi,3
@@ -3238,8 +3362,16 @@ PROC wndproc,0x120
 .Lwp_bar:
  call bar_fling
  jmp .Lwp_zero
+.Lwp_tip:                  # the pointer rested on a button: its tip
+ inv KillTimer,rbx,4
+ cmp dword ptr [rip+hotbtn],0
+ je .Lwp_zero
+ mov dword ptr [rip+tip_on],1
+ call redraw
+ jmp .Lwp_zero
 .Lwp_leave:
  mov dword ptr [rip+hotbtn],0
+ call tip_reset
  mov dword ptr [rip+st_in],0
  call redraw
  jmp .Lwp_zero
@@ -3256,12 +3388,20 @@ PROC wndproc,0x120
  inv edit_end,1
  jmp .Lwp_zero
 .Lwp_ldown:
+ call pn_focus
+ inv pn_mouse,r13,r14
+ test eax,eax
+ jnz .Lwp_zero
  inv on_ldown,r13,r14,rdi
  jmp .Lwp_zero
 .Lwp_up:
+ inv pn_mouse,r13,r14
+ test eax,eax
+ jnz .Lwp_zero
  inv on_up,r13,r14
  jmp .Lwp_zero
 .Lwp_mdown:
+ call pn_focus
  cmp dword ptr [rip+npages],0
  je .Lwp_zero
  cmp dword ptr [rip+mg_on],0
@@ -3293,8 +3433,31 @@ PROC wndproc,0x120
  call on_wheel
  jmp .Lwp_zero
 .Lwp_key:
- inv on_key,edi
+ cmp edi,0x20              # Space: the hand while it is held
+ jne 2f
+ cmp dword ptr [rip+space_on],0
+ jne .Lwp_zero
+ mov dword ptr [rip+space_on],1
+ mov dword ptr [rip+ob_hov],-1
+ mov dword ptr [rip+hov_on],0
+ call set_cursor
+ call redraw
  jmp .Lwp_zero
+2: inv on_key,edi
+ jmp .Lwp_zero
+.Lwp_keyup:
+ cmp edi,0x20
+ jne .Lwp_def
+.Lwp_nofocus:
+ mov dword ptr [rip+space_on],0
+ call set_cursor
+.Lwp_focus:                # with panes: the one with the keys is marked
+ cmp qword ptr [rip+pn_host],0
+ jne 2f
+ cmp dword ptr [rip+pn_n],1
+ jbe .Lwp_def
+2: call redraw
+ jmp .Lwp_def
 .Lwp_cmd:
  mov eax,edi
  shr eax,16
@@ -3315,9 +3478,11 @@ PROC wndproc,0x120
 .Lwp_size:
  inv edit_end,1
  movzx ecx,r12w
+ mov [rip+pn_W],ecx
  mov edx,r12d
  shr edx,16
- call on_size
+ mov [rip+pn_H],edx
+ call pn_layout            # the panes share it
  jmp .Lwp_zero
 .Lwp_create:
  mov [rip+hwnd],rbx
@@ -3365,23 +3530,56 @@ PROC wndproc,0x120
 .Lwp_handed2:
  inv on_handed2,r12
  jmp .Lwp_zero
-.Lwp_rup:                  # right button on a tab: its menu
- cmp dword ptr [rip+tab_n],2
- jb .Lwp_def
+.Lwp_rdown:
+ call pn_focus
+ jmp .Lwp_zero
+.Lwp_rup:                  # right button: the menu of a tab, or of what is under it
  cmp r14d,[rip+tbh]
  jl .Lwp_def
  cmp r14d,[rip+barh]
- jge .Lwp_def
+ jge 2f
+ cmp dword ptr [rip+tab_n],2
+ jb .Lwp_def
  inv tab_menu,r13,r14
+ jmp .Lwp_zero
+2: cmp dword ptr [rip+drag],D_NONE
+ jne .Lwp_zero
+ inv ctx_menu,r13,r14
  jmp .Lwp_zero
 .Lwp_close:
  call tab_quit
  test eax,eax
  jz .Lwp_zero
+ call pn_close             # the other panes may ask too
+ test eax,eax
+ jz .Lwp_zero
  inv DestroyWindow,rbx
  jmp .Lwp_zero
 .Lwp_destroy:
- inv PostQuitMessage,0
+ mov rcx,[rip+pn_host]     # a pane: the host lays out the rest
+ test rcx,rcx
+ jz 2f
+ inv PostMessageW,rcx,0x8015,rbx,0
+2: inv PostQuitMessage,0
+ jmp .Lwp_zero
+.Lwp_pjoin:
+ inv pn_add,rdi,r12
+ jmp .Lwp_zero
+.Lwp_pfloat:
+ call pn_float
+ jmp .Lwp_zero
+.Lwp_pleave:
+ inv pn_remove,rdi
+ jmp .Lwp_zero
+.Lwp_pgather:
+ inv pn_gather,rdi
+ jmp .Lwp_zero
+.Lwp_pcount:
+ mov eax,[rip+pn_n]
+ jmp .Lwp_ret
+.Lwp_pbecome:
+ inv pn_join,rdi,r12
+ jmp .Lwp_ret
 .Lwp_zero:
  xor eax,eax
 .Lwp_ret:
@@ -3389,3 +3587,120 @@ PROC wndproc,0x120
  movups xmm\n,[rbp+_x+(\n-6)*16]
  .endr
  LEAVE_
+
+# ---- tips of the toolbar buttons --------------------------------------------------------------
+tip_reset:                 # the pointer is on another button (or none): wait again
+ sub rsp,40
+ mov dword ptr [rip+tip_on],0
+ mov rcx,[rip+hwnd]
+ mov edx,4
+ call KillTimer
+ cmp dword ptr [rip+hotbtn],0
+ je 2f
+ mov rcx,[rip+hwnd]
+ mov edx,4
+ mov r8d,550
+ xor r9d,r9d
+ call SetTimer
+2: add rsp,40
+ ret
+# tip_draw: rcx = dc, rdx = button, r8d = its left edge: a box under the bar
+PROC tip_draw,96
+ LOC _rc,0
+ LOC _t,16
+ LOC _d,32
+ mov r12,rcx
+ movzx eax,word ptr [rdx]
+ lea rsi,[rip+tips]        # find its text: id, then "title\0description\0"
+2: movzx ecx,word ptr [rsi]
+ cmp ecx,0xFFFF
+ je 9f
+ add rsi,2
+ cmp ecx,eax
+ je 4f
+3: cmp byte ptr [rsi],0    # skip both strings
+ lea rsi,[rsi+1]
+ jne 3b
+31: cmp byte ptr [rsi],0
+ lea rsi,[rsi+1]
+ jne 31b
+ jmp 2b
+4: mov [rbp+_d],r8d
+ mov rcx,rsi
+ call u8w
+ inv lstrcpynW,+tip_t,rax,120
+ mov rdi,rsi
+5: cmp byte ptr [rdi],0
+ lea rdi,[rdi+1]
+ jne 5b
+ mov rcx,rdi
+ call u8w
+ inv lstrcpynW,+tip_s,rax,400
+ inv SelectObject,r12,[rip+font_ui]
+ SCALE r13d,280            # width of the description
+ xor eax,eax               # measure
+ mov [rbp+_t],rax
+ mov [rbp+_t+8],r13d
+ mov dword ptr [rbp+_t+12],0
+ inv DrawTextW,r12,+tip_t,~0,_t,0x420
+ mov r14d,[rbp+_t+8]       # title width, height
+ mov r15d,[rbp+_t+12]
+ xor eax,eax
+ mov [rbp+_rc],rax
+ mov [rbp+_rc+8],r13d
+ mov dword ptr [rbp+_rc+12],0
+ inv DrawTextW,r12,+tip_s,~0,_rc,0x410 # word wrap
+ mov eax,[rbp+_rc+8]
+ cmp eax,r14d
+ cmovl eax,r14d
+ mov r13d,eax              # inner width
+ mov ebx,[rbp+_rc+12]      # description height
+ SCALE esi,8               # padding
+ SCALE r8d,4               # gap
+ SCALE edi,4               # between title and description
+ mov eax,[rbp+_d]          # the box, kept inside the window
+ lea ecx,[r13+rsi*2]
+ mov edx,[rip+clientw]
+ sub edx,ecx
+ sub edx,r8d
+ cmp eax,edx
+ cmovg eax,edx
+ cmp eax,r8d
+ cmovl eax,r8d
+ mov [rbp+_t],eax
+ add eax,ecx
+ mov [rbp+_t+8],eax
+ mov ecx,r8d
+ add ecx,[rip+tbh]
+ mov [rbp+_t+4],ecx
+ lea eax,[rsi*2+r15]
+ add eax,ebx
+ add eax,edi
+ add eax,ecx
+ mov [rbp+_t+12],eax
+ inv fill,r12,_t,0xD0C8C2  # border
+ inc dword ptr [rbp+_t]
+ inc dword ptr [rbp+_t+4]
+ dec dword ptr [rbp+_t+8]
+ dec dword ptr [rbp+_t+12]
+ inv fill,r12,_t,0xFFFFFF
+ mov eax,[rbp+_t]          # title
+ add eax,esi
+ mov [rbp+_rc],eax
+ add eax,r13d
+ mov [rbp+_rc+8],eax
+ mov eax,[rbp+_t+4]
+ add eax,esi
+ mov [rbp+_rc+4],eax
+ add eax,r15d
+ mov [rbp+_rc+12],eax
+ inv SetTextColor,r12,0x2A2420
+ inv DrawTextW,r12,+tip_t,~0,_rc,0x820
+ mov eax,[rbp+_rc+12]      # description
+ add eax,edi
+ mov [rbp+_rc+4],eax
+ add eax,ebx
+ mov [rbp+_rc+12],eax
+ inv SetTextColor,r12,0x6A625C
+ inv DrawTextW,r12,+tip_s,~0,_rc,0x810
+9: LEAVE_

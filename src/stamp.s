@@ -1812,8 +1812,14 @@ st_reuse:
  ret
 # ed_stamp: rcx = box: left, top, width, height in page DIP (the page is analysed)
 PROC ed_stamp
- mov r12,rcx
+ mov rbx,rcx
  call tx_begin
+ inv ed_stamp_b,rbx
+ call tx_end
+ LEAVE_
+# ed_stamp_b: the same inside a transaction that is already open (rcx = box)
+PROC ed_stamp_b
+ mov r12,rcx
  xor r14d,r14d
  call st_reuse             # the same picture again: point at it
  mov r13d,eax
@@ -1886,8 +1892,19 @@ PROC ed_stamp
 3: WS " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns "
 4: mov eax,[rip+st_w]
  call wint
- WS " >> /Interpolate true"
- test r14d,r14d
+ WS " >> /Interpolate true /InkTone "
+ mov eax,[rip+st_tone]     # where it came from: its colour can be chosen again later
+ call wint
+ mov eax,[rip+sl_cur]
+ cmp eax,[rip+sl_n]
+ jae 45f
+ shl eax,4
+ lea rcx,[rip+sl_rec]
+ mov ebx,[rcx+rax]
+ WS " /InkId "
+ mov eax,ebx
+ call wint
+45: test r14d,r14d
  jz 5f
  WS " /SMask "
  mov eax,r14d
@@ -1930,8 +1947,7 @@ PROC ed_stamp
  add rsi,[rip+st_roff]
  call fnv
  mov [rip+st_rhash],rax
-6: call tx_end
- LEAVE_
+6: LEAVE_
 
 # ---- placing it with the pointer -------------------------------------------------------
 # st_rect: rcx = RECT* -> the stamp in client pixels; eax = 1 when a box was dragged
