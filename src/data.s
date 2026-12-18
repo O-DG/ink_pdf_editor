@@ -178,17 +178,6 @@ buttons:
  BTN 13,50,0xE7E6,"형광펜"
  BTN 14,46,0xEE56,"도장"
  BTN 0,11,0,""
- BTN 40,28,0,""
- BTN 41,28,0,""
- BTN 42,28,0,""
- BTN 43,28,0,""
- BTN 44,28,0xE738,""
- BTN 45,36,0,""
- BTN 46,28,0xE710,""
- BTN 47,28,0xE8DD,"굵게"
- BTN 48,28,0xE8DB,"기울임"
- BTN 49,28,0xE8DC,"밑줄"
- BTN 0,11,0,""
  BTN 20,54,0xE7A7,"실행취소"
  BTN 21,54,0xE7A6,"다시실행"
  BTN 0,11,0,""
@@ -307,6 +296,8 @@ pan_on: .long 1
 pan_cur: .long -1           # the panel's width while it slides in or out, else -1
 pan_from: .long 0
 pan_t0: .long 0
+pan_narrow: .long 0        # the window is too narrow: the panel stays out of the way
+pan_force: .long 0         # ... unless it was asked for
 ph_hot: .long 0            # the pointer is on the panel's handle
 pancur: .long -1
 
@@ -473,6 +464,9 @@ pancur: .long -1
  VAR txn,4
  VAR fb_need,4
  VAR fb_num,4
+ VAR ed_facep,8
+ VAR fb_face,4             # the font used for the new glyphs (tool.s), 0 the default
+ VAR fb_fake,4             # bold drawn with an outline: the font has no bold face
  VAR fb_n,4
  VAR ed_color,4
  VAR ed_new,4

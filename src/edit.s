@@ -431,7 +431,7 @@ PROC ed_replace,0x60       # rcx = UTF-16 text, edx = length; works on grp[]
  mov rax,[rbx+R_FONT]
  mov eax,[rax+F_FLAGS]
  and eax,4
- inv fb_build,r12,r13,eax
+ inv fb_build,r12,r13,eax,0
 2: mov rdi,[rbx+R_STRM]
  mov eax,[rdi+S_NUM]
  test eax,eax
@@ -714,6 +714,10 @@ wcolor:                    # ecx = COLORREF -> "r g b "
  pop rbx
  ret
 
+.section .rdata,"dr"
+ .p2align 3
+c_fbw: .double 0.045
+.text
 PROC ed_addtext            # rcx = text, edx = length; at ed_pt, ed_size, ed_color
  mov r12,rcx
  mov r13d,edx
@@ -722,11 +726,23 @@ PROC ed_addtext            # rcx = text, edx = length; at ed_pt, ed_size, ed_col
  xor eax,eax
  mov ecx,4096
  rep stosq
- inv fb_build,r12,r13,"dword ptr [rip+tx_bold]"
+ inv fb_build,r12,r13,"dword ptr [rip+tx_bold]","dword ptr [rip+tx_font]"
  inv ap_begin,+sk_font,+fb_entry,+sk_none
  mov ecx,[rip+ed_color]
  call wcolor
- WS "rg BT /"
+ WS "rg "
+ cmp dword ptr [rip+fb_fake],0 # bold, and the font has no bold face: drawn with an outline
+ je 1f
+ mov ecx,[rip+ed_color]
+ call wcolor
+ WS "RG "
+ movsd xmm0,[rip+ed_size]
+ mulsd xmm0,[rip+c_fbw]
+ call wnum
+ WS "w BT 2 Tr /"
+ jmp 2f
+1: WS "BT /"
+2:
  lea rdx,[rip+fb_name]
  call wstr
  WS " "
@@ -968,7 +984,7 @@ PROC gettab,16             # ecx = table tag -> rax = data (0 if missing), rdx =
 3: xor eax,eax
  LEAVE_
 
-PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag
+PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag, r9d = font (tool.s)
  LOC _g,0
  LOC _loca,8
  LOC _lfmt,16
@@ -983,6 +999,8 @@ PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag
  mov r12,rcx
  mov r13d,edx
  mov [rbp+_bold],r8d
+ mov [rip+fb_face],r9d
+ mov dword ptr [rip+fb_fake],0
  .irp i,0,1,2,3,4          # five object numbers in a row
  call newnum
  .if \i==0
@@ -995,18 +1013,50 @@ PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag
  mov r8d,[rip+fb_num]
  STR rdx,"/InkF%u %u 0 R"
  inv wsprintfA,+fb_entry,rdx,r8,r8
- STR rcx,"Malgun Gothic"
- call u8w
- mov r8d,400
+.Lfb_font:
+ mov r14d,400
  cmp dword ptr [rbp+_bold],0
  je 2f
- mov r8d,700
-2: inv mkfont,rax,2048,r8
+ mov eax,[rip+fb_face]
+ call tx_hasbold
+ mov [rip+fb_fake],eax
+ xor dword ptr [rip+fb_fake],1
+ test eax,eax
+ jz 2f
+ mov r14d,700
+2: mov eax,[rip+fb_face]
+ call tx_face
+ inv mkfont,rax,2048,r14
  mov [rbp+_font],rax
  inv CreateCompatibleDC,0
  mov [rip+fb_dc],rax
  inv SelectObject,rax,[rbp+_font]
  mov [rbp+_old],rax
+ cmp dword ptr [rip+fb_face],0 # another font must have every character; if not, the default
+ je .Lfb_have
+ xor r14d,r14d
+21: cmp r14d,r13d
+ jae .Lfb_have
+ movzx esi,word ptr [r12+r14*2]
+ lea rax,[rip+chfont]
+ mov rax,[rax+r14*8]
+ inc r14d
+ test rax,rax
+ jnz 21b
+ cmp esi,32
+ jb 21b
+ mov [rbp+_gcap],esi
+ mov dword ptr [rbp+_g],0
+ inv GetGlyphIndicesW,[rip+fb_dc],_gcap,1,_g,1 # GGI_MARK_NONEXISTING_GLYPHS
+ cmp word ptr [rbp+_g],0xFFFF
+ jne 21b
+ inv SelectObject,[rip+fb_dc],[rbp+_old]
+ inv DeleteDC,[rip+fb_dc]
+ inv DeleteObject,[rbp+_font]
+ mov dword ptr [rip+fb_face],0
+ mov dword ptr [rip+fb_fake],0
+ jmp .Lfb_font
+.Lfb_have:
  mov dword ptr [rip+fb_n],0
  xor eax,eax
  xor edx,edx
@@ -1294,11 +1344,21 @@ PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag
  add rsp,40
  ret
 
+.Lfw_name:                 # the font's name in the PDF
+ sub rsp,40
+ mov eax,[rip+fb_face]
+ call tx_pdfname
+ mov rdx,rax
+ call wstr
+ add rsp,40
+ ret
 PROC fb_write              # the five font objects
  mov ebx,[rip+fb_num]
  mov eax,ebx
  call tx_obj
- WS "<< /Type /Font /Subtype /Type0 /BaseFont /INKAAA+MalgunGothic /Encoding /Identity-H /DescendantFonts ["
+ WS "<< /Type /Font /Subtype /Type0 /BaseFont /INKAAA+"
+ call .Lfw_name
+ WS " /Encoding /Identity-H /DescendantFonts ["
  lea eax,[rbx+1]
  call wref
  WS "] /ToUnicode "
@@ -1307,7 +1367,9 @@ PROC fb_write              # the five font objects
  WS ">>\nendobj\n"
  lea eax,[rbx+1]
  call tx_obj
- WS "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /INKAAA+MalgunGothic /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /CIDToGIDMap /Identity /DW 1000 /FontDescriptor "
+ WS "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /INKAAA+"
+ call .Lfw_name
+ WS " /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /CIDToGIDMap /Identity /DW 1000 /FontDescriptor "
  lea eax,[rbx+2]
  call wref
  WS "/W [0 ["
@@ -1321,7 +1383,9 @@ PROC fb_write              # the five font objects
  WS "]] >>\nendobj\n"
  lea eax,[rbx+2]
  call tx_obj
- WS "<< /Type /FontDescriptor /FontName /INKAAA+MalgunGothic /Flags 4 /ItalicAngle 0 /CapHeight 720 /StemV 80 /Ascent 1089 /Descent -241 /FontBBox [-980 -241 1256 1089] /FontFile2 "
+ WS "<< /Type /FontDescriptor /FontName /INKAAA+"
+ call .Lfw_name
+ WS " /Flags 4 /ItalicAngle 0 /CapHeight 720 /StemV 80 /Ascent 1089 /Descent -241 /FontBBox [-980 -241 1256 1089] /FontFile2 "
  lea eax,[rbx+3]
  call wref
  WS ">>\nendobj\n"

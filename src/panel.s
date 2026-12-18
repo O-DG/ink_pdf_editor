@@ -20,9 +20,10 @@ PROC set_view              # split the window into panel and pages. Caller holds
  mov ecx,[rip+pan_cur]      # sliding
  test ecx,ecx
  jns 2f
+ call pan_eff
  xor ecx,ecx
- cmp dword ptr [rip+pan_on],0
- je 2f
+ test eax,eax
+ jz 2f
  mov ecx,[rip+pan_w]
 2: mov [rip+viewx],ecx
  mov eax,[rip+clientw]
@@ -698,9 +699,9 @@ PROC pan_slide
  movsd xmm1,[rip+c1]
  subsd xmm1,xmm0
  mulsd xmm1,xmm1           # (1-f)^2: what is left of the way
- xor eax,eax
- cmp dword ptr [rip+pan_on],0
- je 2f
+ call pan_eff
+ test eax,eax
+ jz 2f
  mov eax,[rip+pan_w]
 2: mov ecx,[rip+pan_from]
  sub ecx,eax
@@ -717,6 +718,58 @@ PROC pan_slide
  inv LeaveCriticalSection,+g_lock
  call view_changed
  LEAVE_
+# pan_eff: -> eax = 1 when the panel is to be seen (asked for, and room for it or asked again)
+pan_eff:
+ xor eax,eax
+ cmp dword ptr [rip+pan_on],0
+ je 9f
+ cmp dword ptr [rip+pan_narrow],0
+ je 8f
+ cmp dword ptr [rip+pan_force],0
+ je 9f
+8: mov eax,1
+9: ret
+# pan_fit: the panel for the window's width (clientw). Caller holds [g_lock]
+#  176 wide from a 880 wide window down, a fifth of it, at least 112; under 560 it stays out
+PROC pan_fit
+ mov eax,[rip+clientw]
+ cdq
+ mov ecx,5
+ idiv ecx
+ mov esi,eax
+ SCALE ecx,176
+ cmp esi,ecx
+ cmovg esi,ecx
+ SCALE ecx,112
+ cmp esi,ecx
+ cmovl esi,ecx
+ mov [rip+pan_w],esi
+ SCALE ecx,52              # thumbnails: what is left beside the margins and the scroll bar
+ mov eax,esi
+ sub eax,ecx
+ mov edi,eax
+ SCALE r8d,32              # the number under it (SCALE takes eax: first)
+ mov eax,edi
+ imul eax,146              # the same shape as before
+ cdq
+ mov ecx,124
+ idiv ecx
+ mov [rip+th_h],eax
+ add eax,r8d
+ mov [rip+pan_cell],eax
+ cmp edi,[rip+th_w]
+ mov [rip+th_w],edi
+ je 2f
+ call thumbs_clear
+2: SCALE ecx,560
+ xor eax,eax
+ cmp [rip+clientw],ecx
+ setl al
+ mov [rip+pan_narrow],eax
+ test eax,eax
+ jnz 9f
+ mov [rip+pan_force],eax   # wide again: the next narrowing hides it again
+9: LEAVE_
 # ph_rect: rcx = RECT*: the handle at the panel's edge (also when it is hidden) -> eax = 0 when
 #  there is none (no document, the merge screen)
 PROC ph_rect
@@ -791,9 +844,10 @@ PROC ph_paint,32
  je 2f
  mov r8d,0xE8E3DF
 2: inv fill,r12,_rc,r8
+ call pan_eff
+ test eax,eax
  mov eax,0xE76C            # chevron right: it comes out
- cmp dword ptr [rip+pan_on],0
- je 3f
+ jz 3f
  mov eax,0xE76B            # chevron left: it goes in
 3: mov [rbp+_ch],ax
  inv SetBkMode,r12,1
@@ -833,10 +887,18 @@ PROC merge_command         # eax = command id - 60
  jnz 2f
  cmp dword ptr [rip+mg_on],0
  jne 9f
- xor dword ptr [rip+pan_on],1 # 60: panel on / off, remembered
- STR rdx,"PanelOn"
+ call pan_eff               # 60: panel on / off, remembered; in a narrow window only for now
+ cmp dword ptr [rip+pan_narrow],0
+ je 11f
+ xor eax,1
+ mov [rip+pan_force],eax
+ jz 13f                    # put away for now: the choice kept stays
+ mov dword ptr [rip+pan_on],1
+ jmp 12f
+11: xor dword ptr [rip+pan_on],1
+12: STR rdx,"PanelOn"
  inv reg_setd,+k_app,rdx,"dword ptr [rip+pan_on]"
- mov eax,[rip+viewx]        # it slides from where it is
+13: mov eax,[rip+viewx]       # it slides from where it is
  mov [rip+pan_from],eax
  inv GetTickCount
  mov [rip+pan_t0],eax

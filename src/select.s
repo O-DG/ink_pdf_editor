@@ -1689,7 +1689,9 @@ PROC ctx_menu,96
  MITEM 32,"창에 맞춤\tCtrl+0"
  MITEM 35,"전체보기\tG"
  MITEM 73,"찾기(&F)...\tCtrl+F"
- mov esi,[rip+pan_on]      # checked while it shows
+ xor esi,esi               # checked while it shows
+ cmp dword ptr [rip+viewx],0
+ setne sil
  shl esi,3                 # MF_CHECKED
  MITEM 60,"페이지 목록 패널(&P)\tF4",rsi
  MSEP

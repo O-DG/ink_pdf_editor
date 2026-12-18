@@ -696,6 +696,14 @@ slot_free:                 # rbx = slot
  mov dword ptr [rbx+C_PAGE],-1
  add rsp,40
  ret
+PROC thumbs_clear          # the thumbnails got another size
+ lea rbx,[rip+slots+NSLOT*CSIZE]
+ mov esi,NTHUMB
+2: call slot_free
+ add rbx,CSIZE
+ dec esi
+ jnz 2b
+ LEAVE_
 PROC slots_clear           # drop everything (a different document was opened)
  lea rbx,[rip+slots]
  mov esi,NSLOT+NTHUMB

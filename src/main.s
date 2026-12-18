@@ -68,6 +68,7 @@ PROC start,128
  inv QueryPerformanceFrequency,+qfreq
  call render_init
  call color_load
+ call tp_load
  STR rdx,"PanelOn"         # the page panel as it was left
  inv reg_getd,+k_app,rdx,1
  mov [rip+pan_on],eax
@@ -1320,11 +1321,11 @@ PROC text_click,48
  mov [rbp+_rc+4],eax
 55: mov eax,[rbp+_h]
  mov [rip+ed_fh],eax
+ call ed_face
+ mov [rip+ed_facep],rax
  call edit_weight
  mov r8d,eax
- STR rcx,"Malgun Gothic"
- call u8w
- inv mkfont,rax,"dword ptr [rbp+_h]",r8
+ inv mkfont,[rip+ed_facep],"dword ptr [rbp+_h]",r8
  mov [rip+h_editfont],rax
  SCALE ecx,90              # width: the line plus room to grow
  mov edx,[rbp+_rc+8]
@@ -1501,6 +1502,15 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
  test ax,ax
  ret
 
+ed_face:                   # -> rax = the editor's font: the one chosen for new text, else the default
+ sub rsp,40
+ xor eax,eax
+ cmp dword ptr [rip+ed_new],0
+ je 2f
+ mov eax,[rip+tx_font]
+2: call tx_face
+ add rsp,40
+ ret
 edit_weight:               # -> eax = mkfont weight and flags for the editor
  mov eax,400
  cmp dword ptr [rip+ed_new],0
@@ -1521,11 +1531,11 @@ PROC edit_style            # a style changed: show it in an open editor for new 
  jz 9f
  cmp dword ptr [rip+ed_new],0
  je 8f
+ call ed_face
+ mov [rip+ed_facep],rax
  call edit_weight
  mov r8d,eax
- STR rcx,"Malgun Gothic"
- call u8w
- inv mkfont,rax,"dword ptr [rip+ed_fh]",r8
+ inv mkfont,[rip+ed_facep],"dword ptr [rip+ed_fh]",r8
  mov rsi,rax
  inv SendMessageW,rbx,0x30,rsi,1
  inv DeleteObject,[rip+h_editfont]
@@ -1555,7 +1565,11 @@ PROC command               # ecx = id
  lea eax,[rbx-47]          # text styles apply to the open editor
  cmp eax,2
  jbe 2f
- inv edit_end,1
+ cmp ebx,M_TEXT            # and the text tool's options open beside it
+ jne 1f
+ cmp ebx,[rip+mode]
+ je 2f
+1: inv edit_end,1
 2: cmp ebx,9                 # Esc
  jne 2f
  cmp dword ptr [rip+ov_on],0
@@ -1563,6 +1577,7 @@ PROC command               # ecx = id
  inv overview,~0           # leaves the overview first
  jmp 9f
 15: call pk_clear
+ call tp_close
  mov dword ptr [rip+ob_sel],-1 # the selection goes
  mov dword ptr [rip+ob_selpg],-1
  mov ebx,M_HAND
@@ -1792,10 +1807,14 @@ PROC command               # ecx = id
  sub eax,M_HAND
  cmp eax,3
  ja 2f
- cmp ebx,[rip+mode]        # the tool again: no tool
+ cmp ebx,[rip+mode]        # the tool again: its options
  jne 81f
- mov ebx,M_HAND
+ cmp ebx,M_HAND
+ je 81f
+ inv tp_toggle,rbx
+ jmp 9f
 81: mov [rip+mode],ebx
+ call tp_close
  mov dword ptr [rip+hov_on],0
  mov dword ptr [rip+ob_hov],-1
 2: lea eax,[rbx-40]
@@ -2027,7 +2046,11 @@ PROC draw_bar,80           # rcx = dc
  jmp 67f
 66: lea rdx,[rbx+4]
  inv DrawTextW,r12,rdx,1,_r2,0x25
-67: cmp dword ptr [rip+tb_compact],0
+67: lea eax,[rdi-M_TEXT]     # text, pen, highlighter: their colour, and a mark for their options
+ cmp eax,2
+ ja 671f
+ call .Lbar_tool
+671: cmp dword ptr [rip+tb_compact],0
  jne .Lbar_skip
  cmp byte ptr [rbx+8],0
  je .Lbar_skip
@@ -2047,6 +2070,57 @@ PROC draw_bar,80           # rcx = dc
 .Lbar_skip:
  add rbx,32
  jmp .Lbar_next
+.Lbar_tool:                # edi = tool, _r2 = its icon's box, r14d = 1 when it is the tool in use
+ push rbx
+ sub rsp,48
+ lea rdx,[rip+colors]
+ cmp edi,M_HIGH
+ jne .Lbt_have
+ lea rdx,[rip+hcolors]
+.Lbt_have: mov eax,[rip+coloridx]
+ mov ebx,[rdx+rax*4]
+ SCALE r8d,8
+ SCALE r9d,6
+ SCALE r10d,3
+ mov eax,[rbp+_rc]
+ add eax,[rbp+_rc+8]
+ sar eax,1
+ mov ecx,eax
+ sub ecx,r8d
+ add eax,r8d
+ mov [rbp+_r2],ecx
+ mov [rbp+_r2+8],eax
+ mov eax,[rbp+_r2+12]
+ sub eax,r9d
+ mov [rbp+_r2+4],eax
+ add eax,r10d
+ mov [rbp+_r2+12],eax
+ inv fill,r12,_r2,rbx
+ test r14d,r14d
+ jz .Lbt_end
+ SCALE r8d,13              # in use: a small arrow, its options open from here
+ SCALE r9d,12              # (SCALE takes eax: the sizes first)
+ SCALE r10d,4
+ mov eax,[rbp+_rc+8]
+ sub eax,r8d
+ mov [rbp+_r2],eax
+ add eax,r9d
+ mov [rbp+_r2+8],eax
+ mov eax,[rbp+_rc+4]
+ add eax,r10d
+ mov [rbp+_r2+4],eax
+ add eax,r9d
+ mov [rbp+_r2+12],eax
+ inv SelectObject,r12,[rip+font_sm_ico]
+ inv SetTextColor,r12,0x8A827C
+ inv DrawTextW,r12,+bar_chev,1,_r2,0x25
+.Lbt_end: add rsp,48
+ pop rbx
+ ret
+.section .rdata,"dr"
+ .p2align 1
+bar_chev: .short 0xE70D
+.text
 .Lbar_right:
  cmp dword ptr [rbp+_st+4],0
  je 8f
@@ -2636,6 +2710,8 @@ PROC paint_overlay,64      # rcx = dc
 4: cmp dword ptr [rip+drag],D_HIGH
  jne 5f
  inv hl_rect,_rc
+ lea rcx,[rbp+_rc]
+ call hl_shape_c
  call ui_color
  inv CreateSolidBrush,"dword ptr [rip+ed_color]"
  mov [rbp+_pen],rax
@@ -2675,11 +2751,15 @@ PROC paint_overlay,64      # rcx = dc
  inv DeleteObject,[rbp+_pen]
  add rsp,40
  ret
-pen_width:                 # -> xmm0 = stroke width in DIP
- mov eax,[rip+textsize]
+pen_width:                 # -> xmm0 = stroke width in DIP: pen_sz tenths of a point * 96/72
+ mov eax,[rip+pen_sz]
  cvtsi2sd xmm0,eax
- divsd xmm0,[rip+c6]
+ mulsd xmm0,[rip+c_pw]
  ret
+.section .rdata,"dr"
+ .p2align 3
+c_pw: .double 0.13333333333333333
+.text
 thumb:                     # -> eax = top (0 = none), edx = height, in client pixels
  mov r9d,[rip+doch]
  mov r11d,[rip+scrolly]
@@ -2710,6 +2790,68 @@ thumb_calc:                # r9d = content height, r11d = scroll position
  ret
 3: xor eax,eax
  ret
+# hl_shape_u: rcx = box in user space (y up, ordered): what the highlighter puts down,
+#  the box itself, a line along its bottom, or one through its middle (hl_style)
+hl_shape_u:
+ mov eax,[rip+hl_style]
+ test eax,eax
+ jz 9f
+ movsd xmm0,[rcx+24]       # thickness: 8 % of the height, at least a point
+ subsd xmm0,[rcx+8]
+ mulsd xmm0,[rip+c_hlt]
+ maxsd xmm0,[rip+c1]
+ movsd xmm1,[rcx+8]        # underline: from the bottom up
+ cmp eax,1
+ je 2f
+ movsd xmm1,[rcx+8]        # strike out: round the middle
+ addsd xmm1,[rcx+24]
+ mulsd xmm1,[rip+c_hlh]
+ movapd xmm2,xmm0
+ mulsd xmm2,[rip+c_hlh]
+ subsd xmm1,xmm2
+2: movsd [rcx+8],xmm1
+ addsd xmm1,xmm0
+ movsd [rcx+24],xmm1
+9: ret
+# hl_shape_c: rcx = RECT* on screen (y down): the same while it is drawn
+hl_shape_c:
+ mov eax,[rip+hl_style]
+ test eax,eax
+ jz 9f
+ mov r8d,[rcx+12]
+ sub r8d,[rcx+4]
+ imul r8d,r8d,8
+ push rax
+ mov eax,r8d
+ cdq
+ mov r8d,100
+ idiv r8d
+ mov r8d,eax
+ pop rax
+ cmp r8d,2
+ jge 1f
+ mov r8d,2
+1: cmp eax,1
+ jne 2f
+ mov edx,[rcx+12]          # underline: up from the bottom
+ sub edx,r8d
+ mov [rcx+4],edx
+ ret
+2: mov edx,[rcx+4]         # strike out
+ add edx,[rcx+12]
+ sar edx,1
+ mov eax,r8d
+ sar eax,1
+ sub edx,eax
+ mov [rcx+4],edx
+ add edx,r8d
+ mov [rcx+12],edx
+9: ret
+.section .rdata,"dr"
+ .p2align 3
+c_hlt: .double 0.08
+c_hlh: .double 0.5
+.text
 PROC hl_rect               # rcx = RECT* from the highlight drag, ordered
  mov eax,[rip+dragx]
  mov edx,[rip+curx]
@@ -2810,6 +2952,7 @@ PROC on_size               # ecx = width, edx = height
  mov [rip+clienth],edi
  mov [rip+barw],r13d
  call bar_layout
+ call pan_fit
  call set_view
  inv LeaveCriticalSection,+g_lock
  call view_changed
@@ -2833,16 +2976,21 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  mov r12d,ecx
  mov r13d,edx
  mov r14d,r8d
+ inv tp_outside,r12,r13    # the tool options go, unless their button is pressed
  inv KillTimer,[rip+hwnd],1
  cmp qword ptr [rip+h_edit],0
  je 2f
- cmp r13d,[rip+barh]       # a text style button keeps the editor open
+ cmp r13d,[rip+barh]       # a text style button, or the text tool's options, keep the editor open
  jge 15f
  inv bar_hit,r12,r13
- lea ecx,[rax-47]
+ cmp eax,M_TEXT
+ jne 14f
+ cmp eax,[rip+mode]
+ je 141f
+14: lea ecx,[rax-47]
  cmp ecx,2
  ja 15f
- inv command,rax
+141: inv command,rax
  jmp 9f
 15: inv edit_end,1         # clicking elsewhere commits the text
  jmp 9f
@@ -3199,6 +3347,8 @@ PROC on_up,48              # ecx, edx
  movsd [rbp+_box+24],xmm1
  lea rcx,[rbp+_box]
  call normbox
+ lea rcx,[rbp+_box]
+ call hl_shape_u
  call ui_color
  mov ecx,[rip+ed_color]
  call color_used
@@ -3435,6 +3585,7 @@ PROC wndproc,0x120
  .endm
  MSG 0x200,.Lwp_move
  MSG 0x2A3,.Lwp_leave
+ MSG 0x1C,.Lwp_actapp
  MSG 0x0F,.Lwp_paint
  MSG 0x14,.Lwp_one
  MSG 0x113,.Lwp_timer
@@ -3478,6 +3629,10 @@ PROC wndproc,0x120
  MSG 0x801D,.Lwp_pisact
  MSG 0x801E,.Lwp_pinfo
  MSG 0x204,.Lwp_rdown
+.Lwp_actapp:               # another program comes forward: the tool options go
+ test edi,edi
+ jnz .Lwp_def
+ call tp_close
 .Lwp_def:
  inv DefWindowProcW,rbx,rsi,rdi,[rbp+_l]
  jmp .Lwp_ret
@@ -3711,7 +3866,20 @@ PROC wndproc,0x120
  jmp .Lwp_zero
 .Lwp_rup:                  # right button: the menu of a tab, or of what is under it
  cmp r14d,[rip+tbh]
- jl .Lwp_def
+ jge 1f
+ inv bar_hit,r13,r14       # a tool's button: its options
+ lea ecx,[rax-M_TEXT]
+ cmp ecx,2
+ ja .Lwp_def
+ mov r15d,eax
+ cmp eax,[rip+mode]
+ je 11f
+ inv command,r15
+11: cmp r15d,[rip+tp_tool]
+ je .Lwp_zero
+ inv tp_open,r15
+ jmp .Lwp_zero
+1:
  cmp r14d,[rip+barh]
  jge 2f
  mov eax,[rip+tab_min]

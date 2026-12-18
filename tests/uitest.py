@@ -27,7 +27,7 @@ _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent'):
+for _n in ('PanelOn','Recent','TextFont','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -37,9 +37,10 @@ def _panel_back():
             try: winreg.DeleteValue(_pk,n)
             except OSError: pass
 atexit.register(_panel_back)
-def _panel_shown():
-    try: winreg.DeleteValue(_pk,'PanelOn')
-    except OSError: pass
+def _panel_shown():                # and the tools as they are at first
+    for n in ('PanelOn','TextFont','PenSize','HlStyle','TextSize'):
+        try: winreg.DeleteValue(_pk,n)
+        except OSError: pass
 from PIL import Image
 u=C.windll.user32;g=C.windll.gdi32;u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 for f in('GetDC','FindWindowExW','GetWindow','GetDlgItem','SendMessageW'): getattr(u,f).restype=C.c_void_p
@@ -267,7 +268,7 @@ def test_bar():
     p0=peek(a,'pan_on');a.click(int((6+34*4+7+17)*sc),H);ok(peek(a,'pan_on')==1-p0,'a tap on an icon runs it');a.cmd(60)
     resize(a,int(480*sc));over=peek(a,'tb_total')-peek(a,'clientw');ok(over>0,'480: the bar is wider than the window')
     m0=peek(a,'mode');a.drag([(400,H),(370,H),(340,H),(310,H),(280,H)],hold=.3,dt=.03)
-    ok(peek(a,'tb_scroll')==120 and peek(a,'mode')==m0,'slow swipe moves the bar by the distance, runs nothing')
+    ok(peek(a,'tb_scroll')==min(120,over) and peek(a,'mode')==m0,'slow swipe moves the bar by the distance, runs nothing')
     a.drag([(380,H),(350,H),(320,H)],hold=0,dt=.01);time.sleep(.8);ok(peek(a,'tb_scroll')==over,'flick slides on and stops at the end')
     a.wheel(120*20,x=200,y=H);ok(peek(a,'tb_scroll')==0,'wheel over the bar slides it back')
     y=peek(a,'scrolly');a.wheel(-120,x=300,y=400);ok(peek(a,'scrolly')>y,'wheel below the bar still scrolls the page')
@@ -327,9 +328,10 @@ def test_palette():
         bx=None;B=[(int(i),int(w),l) for i,w,l in re.findall(r'BTN (\d+),(\d+),\w+,"([^"]*)"',open(os.path.join(ROOT,'src','data.s'),encoding='utf-8').read())];x=6*s
         for i,w,l in B:
             if peek(a,'tb_compact'): w=7 if i==0 else 34 if l else w-4
-            if i==47: bx=int(x+w*s/2)
+            if i==11: bx=int(x+w*s/2)
             x+=w*s
-        a.click(bx,peek(a,'tbh')//2);ok(a.edit() is not None and peek(a,'tx_bold')==1,'bold button: the editor stays open')
+        a.click(bx,peek(a,'tbh')//2);ok(a.edit() is not None and peek(a,'tp_tool')==11,'the text button while typing: its options, the editor stays open')
+        tp_click(a,700);ok(a.edit() is not None and peek(a,'tx_bold')==1,'bold in the options: the editor stays open')
         a.cmd(48);a.cmd(49);ok(a.edit() is not None and peek(a,'tx_italic')==1 and peek(a,'tx_under')==1,'italic, underline')
         a.settext('Styled 스타일\r\n둘째');n=peek(a,'doclen','<Q');a.enter(1.2);f=save(a,'tx.pdf');b=open(f,'rb').read()
         ok(peek(a,'doclen','<Q')>n and b' 0.2126 1 ' in b and b.count(b' l S\n')==2,'slanted text with a rule under each line')
@@ -678,7 +680,7 @@ def test_pick():
         u.PostMessageW(a.edit(),0x100,27,0);time.sleep(.6);ok(a.edit() is None and L()==n,'Esc in it: nothing changed')
         x,y=a.xy(350+X,150),0;a.post(0x201,1,x);a.post(0x202,0,x);a.post(0x203,1,x);a.post(0x202,0,x,.8)
         ok(a.edit() is not None,'a double click opens it as well');u.PostMessageW(a.edit(),0x100,27,0);time.sleep(.6)
-        a.cmd(12);a.drag([(300+X,560),(340+X,520),(380+X,600)]);a.drag([(600+X,560),(640+X,520),(680+X,600)]);a.cmd(12)
+        a.cmd(12);a.drag([(300+X,560),(340+X,520),(380+X,600)]);a.drag([(600+X,560),(640+X,520),(680+X,600)]);a.cmd(9)
         n=L();a.click(800+X,300)
         a.drag([(340+X,521),(360+X,541),(400+X,561)]);time.sleep(.4)
         ok(L()==n and peek(a,'ob_sel')>=0,'dragging an object not chosen yet: chosen, not moved')
@@ -698,6 +700,63 @@ def test_panelslide():
         x=w+int(7*s_);a.post(0x200,0,a.xy(x,y),.3);ok(peek(a,'ph_hot')==1,'the handle at the panel edge lights up under the pointer')
         a.click(x,y,.6);ok(peek(a,'viewx')==0 and peek(a,'pan_on')==0,'clicking it hides the panel')
         x=int(7*s_);a.click(x,y,.6);ok(peek(a,'viewx')==w and peek(a,'pan_on')==1,'the handle at the left edge brings it back')
+    finally: a.kill()
+
+def test_panelfit():
+    print('--- page panel fits the window');a=App(P('many.pdf'))
+    try:
+        size=lambda w:(u.SetWindowPos(a.h,0,0,0,int(w*a.dpi/96),int(700*a.dpi/96),0x16),time.sleep(.8))
+        s=a.dpi/96;full=peek(a,'pan_w')
+        size(620);w=peek(a,'pan_w');ok(int(112*s)<=w<full and peek(a,'viewx')==w,'a smaller window: a narrower panel (%d of %d)'%(w,full))
+        ok(peek(a,'th_w')<int(124*s),'and smaller thumbnails')
+        size(400);ok(peek(a,'viewx')==0 and peek(a,'pan_narrow')==1,'too narrow: the panel steps aside (%d %d %d)'%(peek(a,'viewx'),peek(a,'pan_narrow'),peek(a,'clientw')))
+        y=(peek(a,'clienth')+peek(a,'barh'))//2;a.click(int(7*s),y,.8);ok(peek(a,'viewx')==peek(a,'pan_w'),'its handle still brings it out')
+        a.click(peek(a,'viewx')+int(7*s),y,.8);ok(peek(a,'viewx')==0 and peek(a,'pan_on')==1,'and puts it away, the choice kept')
+        size(1200);ok(peek(a,'viewx')==full and peek(a,'pan_w')==full,'wide again: the whole panel back')
+    finally: a.kill()
+
+def tp_item(a,i):                  # the box of item i in the open tool options, client coordinates of that window
+    n=peek(a,'tp_n')
+    for k in range(n):
+        b=C.create_string_buffer(32);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['tp_it']+32*k),b,32,None)
+        v=struct.unpack_from('<5i',b.raw)
+        if v[0]==i: return v[1:]
+def tp_click(a,i,t=.5):
+    h=W.HWND(peek(a,'tp_hwnd','<Q'));x0,y0,x1,y1=tp_item(a,i);l=((y0+y1)//2<<16)|((x0+x1)//2)
+    u.PostMessageW(h,0x201,1,l);u.PostMessageW(h,0x202,0,l);time.sleep(t)
+def tp_open(a,t):                  # the options of tool t, whatever was open
+    if peek(a,'mode')!=t: a.cmd(t)
+    if peek(a,'tp_tool')!=t: a.cmd(t)
+def test_tools():
+    print('--- tool options');a=App(P('a.pdf'));a.cmd(60);X=a.dx
+    try:
+        a.cmd(12);a.cmd(12);h=peek(a,'tp_hwnd','<Q')
+        ok(peek(a,'mode')==12 and peek(a,'tp_tool')==12 and h and u.IsWindowVisible(W.HWND(h)),'the pen pressed again: its options, the pen stays')
+        im=a.shot();ok(u.GetForegroundWindow()!=h,'they do not take the focus')
+        tp_click(a,523);ok(peek(a,'pen_sz')==30,'a thickness chosen (3pt)')
+        tp_click(a,513);ok(peek(a,'pen_sz')==50,'+ makes it thicker along the list')
+        tp_click(a,205);ci=peek(a,'coloridx')
+        b=C.create_string_buffer(16);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['colors']),b,16,None)
+        ok(struct.unpack('<4I',b.raw)[ci]==0x2B2BD6,'the chosen swatch takes the ready-made colour')
+        a.post(0x100,0x1B,0,.6);ok(peek(a,'tp_hwnd','<Q')==0 and peek(a,'mode')==10,'Esc: the options go, and the tool')
+        a.cmd(13);a.cmd(13);tp_click(a,801);ok(peek(a,'hl_style')==1,'highlighter: underline chosen')
+        a.click(800+X,300,.5);ok(peek(a,'tp_hwnd','<Q')==0,'a click elsewhere puts the options away')
+        a.post(0x200,0,a.xy(345+X,140));a.drag([(345+X,140),(450+X,150),(600+X,165)]);a.cmd(10,.8)
+        k=peek(a,'ob_n');a.post(0x200,0,a.xy(470+X,163),.4);i=peek(a,'ob_hov')
+        r=obrec(a,i) if i>=0 else (0,0,0,0,0,0)
+        ok(i>=0 and r[1]==3 and (r[5]-r[3])<3 and (r[4]-r[2])>100,'underline: a thin line along the bottom of the box')
+        a.cmd(11);a.cmd(11);ok(peek(a,'tp_tool')==11,'text: its options')
+        tp_click(a,603);ok(peek(a,'tx_font')==3,'a font (Batang)')
+        tp_click(a,505);ok(peek(a,'textsize')==24,'a size (24pt)')
+        a.post(0x100,0x1B,0,.4);a.cmd(11);a.click(400+X,600,.8);ok(a.edit() is not None,'new text')
+        a.settext('Font test');a.enter();f=save(a,'font.pdf');d=open(f,'rb').read()
+        ok(b'+Batang' in d and check_pdf.load(f) is not None,'written in that font')
+        tp_open(a,11);tp_click(a,605);tp_click(a,700);a.post(0x100,0x1B,0,.4);a.cmd(11)
+        a.click(400+X,700,.8);a.settext('한글 Arial');a.enter();f=save(a,'font2.pdf');d=open(f,'rb').read()
+        import re as _re;ok(d.count(b'+ArialMT')==0 and d.count(b'+MalgunGothic')>0,'a font without those letters: the default instead %s'%set(_re.findall(rb'INKAAA\+(\w+)',d)))
+        tp_open(a,11);tp_click(a,601);a.post(0x100,0x1B,0,.4);a.cmd(11)
+        a.click(400+X,760,.8);a.settext('Gulim bold');a.enter();f=save(a,'font3.pdf');d=open(f,'rb').read()
+        ok(b'+Gulim' in d and b'2 Tr' in d,'bold in a font without a bold face: drawn with an outline')
     finally: a.kill()
 
 def test_panelpref():
@@ -729,7 +788,7 @@ def menu(a,x,y,downs,t=1.2):       # right button, then the keyboard in the menu
 def test_select():
     print('--- select');a=App(P('a.pdf'));X=a.dx;L=lambda:peek(a,'doclen','<Q')
     ok(peek(a,'mode')==10,'no tool at first')
-    a.cmd(12);a.drag([(300+X,560),(340+X,520),(380+X,600)]);a.cmd(12);ok(peek(a,'mode')==10,'the pen again: no tool')
+    a.cmd(12);a.drag([(300+X,560),(340+X,520),(380+X,600)]);a.cmd(12);ok(peek(a,'mode')==12 and peek(a,'tp_tool')==12,'the pen again: its options');a.cmd(9);ok(peek(a,'mode')==10 and peek(a,'tp_tool')==0,'Esc: no tool')
     a.cmd(13);a.drag([(500+X,300),(560+X,330)]);a.cmd(9);ok(peek(a,'mode')==10,'Esc: no tool');n=L()
     y=peek(a,'scrolly');a.drag([(700+X,700),(650+X,650),(600+X,600)]);ok(peek(a,'scrolly')==y and L()==n,'dragging empty paper does nothing')
     a.post(0x100,0x20);a.drag([(700+X,700),(650+X,650),(600+X,600)]);a.post(0x101,0x20)
@@ -857,7 +916,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

@@ -1,0 +1,1000 @@
+# ============================================================================
+#  tool.s - the options of a tool, in a small window under its button: pressed again
+#  (or with the right button) the text, pen or highlighter button opens it.
+#  Text: the font, the size, bold / italic / underline, the colour. Pen: the colour, the
+#  thickness. Highlighter: the colour, and whether it marks, underlines or strikes out.
+#  The window never takes the focus, so an open text editor keeps typing; a click
+#  anywhere else, Esc, or another tool puts it away. What is chosen is kept in HKCU.
+# ============================================================================
+.set TP_W,256              # width in DIP
+.set TP_PAD,12
+.set TP_MAXIT,96
+.set NFONT,8
+
+.section .rdata,"dr"
+ .p2align 2
+tp_tsizes: .long 8,10,12,14,18,24,36,48          # text, points
+tp_psizes: .long 5,10,20,30,50,80,120            # pen, tenths of a point
+hl_presets:                # highlighter colours (COLORREF)
+ .long 0x00FFFF,0x66FF99,0xFFD966,0xCC99FF,0x66CCFF,0x9999FF,0xC0C0C0,0x00A5FF
+font_face:                 # GDI face, its name here, its name in the PDF, a bold face of its own
+ .quad fnt_ff0,fnt_fk0,fnt_fp0, fnt_ff1,fnt_fk1,fnt_fp1, fnt_ff2,fnt_fk2,fnt_fp2, fnt_ff3,fnt_fk3,fnt_fp3
+ .quad fnt_ff4,fnt_fk4,fnt_fp4, fnt_ff5,fnt_fk5,fnt_fp5, fnt_ff6,fnt_fk6,fnt_fp6, fnt_ff7,fnt_fk7,fnt_fp7
+font_bold: .byte 1,0,0,0,0,1,1,1
+fnt_ff0: .asciz "Malgun Gothic"
+fnt_fk0: .asciz "맑은 고딕"
+fnt_fp0: .asciz "MalgunGothic"
+fnt_ff1: .asciz "Gulim"
+fnt_fk1: .asciz "굴림"
+fnt_fp1: .asciz "Gulim"
+fnt_ff2: .asciz "Dotum"
+fnt_fk2: .asciz "돋움"
+fnt_fp2: .asciz "Dotum"
+fnt_ff3: .asciz "Batang"
+fnt_fk3: .asciz "바탕"
+fnt_fp3: .asciz "Batang"
+fnt_ff4: .asciz "Gungsuh"
+fnt_fk4: .asciz "궁서"
+fnt_fp4: .asciz "Gungsuh"
+fnt_ff5: .asciz "Arial"
+fnt_fk5: .asciz "Arial"
+fnt_fp5: .asciz "ArialMT"
+fnt_ff6: .asciz "Times New Roman"
+fnt_fk6: .asciz "Times New Roman"
+fnt_fp6: .asciz "TimesNewRomanPSMT"
+fnt_ff7: .asciz "Courier New"
+fnt_fk7: .asciz "Courier New"
+fnt_fp7: .asciz "CourierNewPSMT"
+tp_hlnames: .quad fnt_hn0,fnt_hn1,fnt_hn2
+fnt_hn0: .asciz "형광"
+fnt_hn1: .asciz "밑줄"
+fnt_hn2: .asciz "취소선"
+
+.data
+ .p2align 2
+ .globl tx_font,pen_sz,hl_style,tp_hwnd,tp_tool
+tx_font: .long 0           # index in font_face
+pen_sz: .long 18           # tenths of a point
+hl_style: .long 0          # 0 mark, 1 underline, 2 strike out
+tp_tool: .long 0           # the tool whose options show, 0 none
+tp_hot: .long 0
+tp_n: .long 0
+tp_avail: .long 0          # the fonts there are on this computer
+tp_cls: .long 0
+ .p2align 3
+tp_hwnd: .quad 0
+.bss
+ .p2align 3
+tp_it: .skip TP_MAXIT*32   # id, x0, y0, x1, y1, -, text
+.text
+
+# ---- keeping it -------------------------------------------------------------------------
+PROC tp_load               # at start
+ STR rdx,"TextFont"
+ inv reg_getd,+k_app,rdx,0
+ cmp eax,NFONT
+ jb 2f
+ xor eax,eax
+2: mov [rip+tx_font],eax
+ STR rdx,"PenSize"
+ inv reg_getd,+k_app,rdx,18
+ cmp eax,1
+ jl 3f
+ cmp eax,200
+ jle 4f
+3: mov eax,18
+4: mov [rip+pen_sz],eax
+ STR rdx,"HlStyle"
+ inv reg_getd,+k_app,rdx,0
+ cmp eax,2
+ jbe 5f
+ xor eax,eax
+5: mov [rip+hl_style],eax
+ STR rdx,"TextSize"
+ inv reg_getd,+k_app,rdx,14
+ cmp eax,6
+ jl 6f
+ cmp eax,96
+ jle 7f
+6: mov eax,14
+7: mov [rip+textsize],eax
+ LEAVE_
+PROC tp_save
+ STR rdx,"TextFont"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+tx_font]"
+ STR rdx,"PenSize"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+pen_sz]"
+ STR rdx,"HlStyle"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+hl_style]"
+ STR rdx,"TextSize"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+textsize]"
+ call color_save
+ LEAVE_
+
+# tx_face: eax = font index -> rax = its GDI face (UTF-16, from the ring)
+PROC tx_face
+ cmp eax,NFONT
+ jb 2f
+ xor eax,eax
+2: imul eax,eax,24
+ lea rcx,[rip+font_face]
+ mov rcx,[rcx+rax]
+ call u8w
+ LEAVE_
+# tx_pdfname: eax = font index -> rax = its name in the PDF (ASCII)
+tx_pdfname:
+ cmp eax,NFONT
+ jb 2f
+ xor eax,eax
+2: imul eax,eax,24
+ lea rcx,[rip+font_face]
+ mov rax,[rcx+rax+16]
+ ret
+# tx_hasbold: eax = font index -> eax = 1 when it has a bold face of its own
+tx_hasbold:
+ cmp eax,NFONT
+ jb 2f
+ xor eax,eax
+2: lea rcx,[rip+font_bold]
+ movzx eax,byte ptr [rcx+rax]
+ ret
+
+# tp_fonts: which of the fonts this computer has -> tp_avail
+PROC tp_fonts,64
+ LOC _face,0
+ inv CreateCompatibleDC,0
+ mov r12,rax
+ xor r13d,r13d
+ xor ebx,ebx
+2: mov eax,ebx
+ call tx_face
+ inv mkfont,rax,16,400
+ mov r14,rax
+ inv SelectObject,r12,r14
+ mov r15,rax
+ inv GetTextFaceW,r12,32,_face
+ imul eax,ebx,24
+ lea rcx,[rip+font_face]
+ mov rcx,[rcx+rax]
+ call u8w
+ inv lstrcmpiW,_face,rax
+ test eax,eax
+ jz 3f
+ imul eax,ebx,24
+ lea rcx,[rip+font_face]
+ mov rcx,[rcx+rax+8]
+ call u8w
+ inv lstrcmpiW,_face,rax
+ test eax,eax
+ jnz 4f
+3: bts r13d,ebx
+4: inv SelectObject,r12,r15
+ inv DeleteObject,r14
+ inc ebx
+ cmp ebx,NFONT
+ jb 2b
+ bts r13d,0                # the default is always offered
+ mov [rip+tp_avail],r13d
+ inv DeleteDC,r12
+ LEAVE_
+
+# ---- the layout -------------------------------------------------------------------------
+# tp_put: ecx = id, edx = x, r8d = width, r9 = text; r13d = top, [tp_rh] = height
+tp_put:
+ mov eax,[rip+tp_n]
+ cmp eax,TP_MAXIT
+ jae 9f
+ inc dword ptr [rip+tp_n]
+ shl eax,5
+ lea r10,[rip+tp_it]
+ add r10,rax
+ mov [r10],ecx
+ mov [r10+4],edx
+ mov [r10+8],r13d
+ add edx,r8d
+ mov [r10+12],edx
+ mov eax,r13d
+ add eax,[rip+tp_rh]
+ mov [r10+16],eax
+ mov [r10+24],r9
+9: ret
+.data
+tp_rh: .long 0
+tp_pad: .long 0
+tp_wpx: .long 0
+.text
+# tp_label: rcx = text: a heading over what follows; r13d moves down
+.macro TPLABEL s
+ SCALE eax,18
+ mov [rip+tp_rh],eax
+ mov ecx,1
+ mov edx,[rip+tp_pad]
+ mov r8d,[rip+tp_wpx]
+ sub r8d,edx
+ sub r8d,edx
+ STR r9,"\s"
+ call tp_put
+ add r13d,[rip+tp_rh]
+.endm
+# a row of n items: ids id0.., each w DIP wide with gap DIP between, h DIP high
+.macro TPROW id0,n,w,gap,h,texts=0
+ SCALE eax,\h
+ mov [rip+tp_rh],eax
+ xor ebx,ebx
+1: mov eax,ebx
+ imul eax,eax,\w+\gap
+ call sc
+ add eax,[rip+tp_pad]
+ mov edx,eax
+ SCALE eax,\w
+ mov r8d,eax
+ lea ecx,[rbx+\id0]
+ xor r9d,r9d
+ .ifnc \texts,0
+ lea r9,[rip+\texts]
+ mov r9,[r9+rbx*8]
+ .endif
+ call tp_put
+ inc ebx
+ cmp ebx,\n
+ jb 1b
+ add r13d,[rip+tp_rh]
+ SCALE eax,8
+ add r13d,eax
+.endm
+# tp_layout: the items for tp_tool -> eax = height in pixels
+PROC tp_layout
+ mov dword ptr [rip+tp_n],0
+ SCALE eax,TP_PAD
+ mov [rip+tp_pad],eax
+ SCALE eax,TP_W
+ mov [rip+tp_wpx],eax
+ SCALE r13d,10
+ cmp dword ptr [rip+tp_tool],M_TEXT
+ jne 3f
+ TPLABEL "글꼴"
+ SCALE eax,26              # the fonts, two to a row
+ mov [rip+tp_rh],eax
+ xor ebx,ebx
+2: mov eax,ebx
+ and eax,1
+ imul eax,eax,TP_W/2-TP_PAD+3
+ call sc
+ add eax,[rip+tp_pad]
+ mov edx,eax
+ SCALE eax,TP_W/2-TP_PAD-3
+ mov r8d,eax
+ mov r14d,r13d
+ mov eax,ebx
+ shr eax,1
+ imul eax,eax,30
+ call sc
+ add r13d,eax
+ lea ecx,[rbx+600]
+ imul eax,ebx,24
+ lea r9,[rip+font_face]
+ mov r9,[r9+rax+8]
+ call tp_put
+ mov r13d,r14d
+ inc ebx
+ cmp ebx,NFONT
+ jb 2b
+ SCALE eax,NFONT/2*30+6
+ add r13d,eax
+ TPLABEL "글자 크기"
+ SCALE eax,28
+ mov [rip+tp_rh],eax
+ mov ecx,510               # - size +
+ mov edx,[rip+tp_pad]
+ SCALE r8d,30
+ xor r9d,r9d
+ call tp_put
+ SCALE edx,34
+ add edx,[rip+tp_pad]
+ SCALE r8d,64
+ mov ecx,2
+ xor r9d,r9d
+ call tp_put
+ SCALE edx,102
+ add edx,[rip+tp_pad]
+ SCALE r8d,30
+ mov ecx,511
+ xor r9d,r9d
+ call tp_put
+ SCALE eax,32
+ add r13d,eax
+ TPROW 500,8,26,3,24
+ TPLABEL "글자 모양"
+ TPROW 700,3,36,6,28
+ call .Ltp_colours
+ jmp 8f
+3: call .Ltp_colours
+ cmp dword ptr [rip+tp_tool],M_PEN
+ jne 4f
+ TPLABEL "굵기"
+ SCALE eax,28
+ mov [rip+tp_rh],eax
+ mov ecx,512
+ mov edx,[rip+tp_pad]
+ SCALE r8d,30
+ xor r9d,r9d
+ call tp_put
+ SCALE edx,34
+ add edx,[rip+tp_pad]
+ SCALE r8d,64
+ mov ecx,3
+ xor r9d,r9d
+ call tp_put
+ SCALE edx,102
+ add edx,[rip+tp_pad]
+ SCALE r8d,30
+ mov ecx,513
+ xor r9d,r9d
+ call tp_put
+ SCALE eax,32
+ add r13d,eax
+ TPROW 520,7,30,3,30
+ jmp 8f
+4: TPLABEL "모양"
+ TPROW 800,3,74,5,28,tp_hlnames
+8: SCALE eax,4
+ lea eax,[r13+rax]
+ LEAVE_
+.Ltp_colours:              # the colours of the tool, ready-made ones, the ones used last
+ push rbx
+ sub rsp,32
+ TPLABEL "도구의 색"
+ TPROW 100,4,28,10,28
+ TPLABEL "기본 색"
+ cmp dword ptr [rip+tp_tool],M_HIGH
+ je 2f
+ TPROW 200,10,20,3,20
+ SCALE eax,5
+ sub r13d,eax
+ TPROW 210,10,20,3,20
+ jmp 3f
+2: TPROW 200,8,26,3,22
+3: cmp dword ptr [rip+cl_recent],-1
+ je 4f
+ TPLABEL "최근에 쓴 색"
+ lea rsi,[rip+cl_recent]   # as many as there are
+ xor edi,edi
+31: cmp edi,CL_RECENT
+ jae 32f
+ cmp dword ptr [rsi+rdi*4],-1
+ je 32f
+ inc edi
+ jmp 31b
+32: SCALE eax,20
+ mov [rip+tp_rh],eax
+ xor ebx,ebx
+33: cmp ebx,edi
+ jae 34f
+ imul eax,ebx,23
+ call sc
+ add eax,[rip+tp_pad]
+ mov edx,eax
+ SCALE r8d,20
+ lea ecx,[rbx+300]
+ xor r9d,r9d
+ call tp_put
+ inc ebx
+ jmp 33b
+34: SCALE eax,28
+ add r13d,eax
+4: SCALE eax,26
+ mov [rip+tp_rh],eax
+ mov ecx,400
+ mov edx,[rip+tp_pad]
+ SCALE r8d,104
+ STR r9,"다른 색..."
+ call tp_put
+ SCALE eax,34
+ add r13d,eax
+ add rsp,32
+ pop rbx
+ ret
+
+# ---- open, close ------------------------------------------------------------------------
+# tp_open: ecx = tool (M_TEXT, M_PEN, M_HIGH): its options under its button
+PROC tp_open,96
+ LOC _wc,0
+ LOC _pt,80
+ mov r12d,ecx
+ call tp_close
+ cmp dword ptr [rip+tp_cls],0
+ jne 2f
+ mov dword ptr [rip+tp_cls],1
+ lea rdi,[rbp+_wc]
+ xor eax,eax
+ mov ecx,10
+ rep stosq
+ mov dword ptr [rbp+_wc],80
+ mov dword ptr [rbp+_wc+4],8 # CS_DBLCLKS: a quick second click counts too
+ lea rax,[rip+tp_proc]
+ mov [rbp+_wc+8],rax
+ mov rax,[rip+hinst]
+ mov [rbp+_wc+24],rax
+ inv LoadCursorW,0,32512
+ mov [rbp+_wc+40],rax
+ STR rcx,"InkToolPop"
+ call u8w
+ mov [rbp+_wc+64],rax
+ inv RegisterClassExW,_wc
+2: mov [rip+tp_tool],r12d
+ mov dword ptr [rip+tp_hot],0
+ call tp_fonts
+ call tp_layout
+ mov r13d,eax              # height
+ inv tp_btnx,r12           # under the button, inside the screen
+ mov [rbp+_pt],eax
+ mov eax,[rip+tbh]
+ mov [rbp+_pt+4],eax
+ inv ClientToScreen,[rip+hwnd],_pt
+ STR rcx,"InkToolPop"
+ call u8w
+ mov r14,rax
+ SCALE r15d,TP_W
+ inv CreateWindowExW,0x08000088,r14,0,0x80000000,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]",r15,r13,[rip+hwnd],0,[rip+hinst],0
+ mov [rip+tp_hwnd],rax     # WS_EX_NOACTIVATE | TOOLWINDOW | TOPMOST, WS_POPUP
+ test rax,rax
+ jz 9f
+ inv ShowWindow,rax,4      # SW_SHOWNOACTIVATE
+9: call redraw
+ LEAVE_
+PROC tp_close
+ mov rcx,[rip+tp_hwnd]
+ test rcx,rcx
+ jz 9f
+ mov qword ptr [rip+tp_hwnd],0
+ mov dword ptr [rip+tp_tool],0
+ call DestroyWindow
+ call redraw
+9: LEAVE_
+# tp_toggle: ecx = tool: its options open, or put away when they show
+PROC tp_toggle
+ cmp ecx,[rip+tp_tool]
+ jne 2f
+ call tp_close
+ LEAVE_
+2: call tp_open
+ LEAVE_
+# tp_outside: ecx, edx = a press in the main window: the options go, unless it is on
+#  the button of their tool (that press closes them itself)
+PROC tp_outside
+ cmp qword ptr [rip+tp_hwnd],0
+ je 9f
+ call bar_hit
+ cmp eax,[rip+tp_tool]
+ je 9f
+ call tp_close
+9: LEAVE_
+# tp_btnx: ecx = button id -> eax = its left edge in client pixels
+PROC tp_btnx
+ mov r12d,ecx
+ lea rbx,[rip+buttons]
+ SCALE esi,6
+ sub esi,[rip+tb_scroll]
+2: movzx edi,word ptr [rbx]
+ cmp edi,0xFFFF
+ je 8f
+ cmp edi,r12d
+ je 8f
+ call bw
+ add esi,eax
+ add rbx,32
+ jmp 2b
+8: mov eax,esi
+ LEAVE_
+
+# ---- the window -------------------------------------------------------------------------
+PROC tp_proc,96            # rcx = hwnd, edx = msg, r8 = wParam, r9 = lParam
+ LOC _ps,0
+ mov rbx,rcx
+ mov r12,r8
+ mov r13,r9
+ cmp edx,0x21              # WM_MOUSEACTIVATE: it never takes the focus
+ jne 2f
+ mov eax,3                 # MA_NOACTIVATE
+ LEAVE_
+2: cmp edx,0xF
+ jne 3f
+ inv BeginPaint,rbx,_ps
+ inv tp_paint,rax
+ inv EndPaint,rbx,_ps
+ xor eax,eax
+ LEAVE_
+3: cmp edx,0x201           # a press, or the second of a double one
+ je 31f
+ cmp edx,0x203
+ jne 4f
+31: movsx ecx,r13w
+ mov edx,r13d
+ sar edx,16
+ call tp_at
+ test eax,eax
+ jz 39f
+ inv tp_do,rax
+39: xor eax,eax
+ LEAVE_
+4: cmp edx,0x200           # pointing: the item under it lights up
+ jne 5f
+ movsx ecx,r13w
+ mov edx,r13d
+ sar edx,16
+ call tp_at
+ cmp eax,[rip+tp_hot]
+ je 41f
+ mov [rip+tp_hot],eax
+ inv InvalidateRect,rbx,0,0
+41: inv LoadCursorW,0,32512
+ cmp dword ptr [rip+tp_hot],10
+ jb 42f
+ inv LoadCursorW,0,32649
+42: inv SetCursor,rax
+ sub rsp,32                # and to hear when it leaves
+ mov dword ptr [rsp],24
+ mov dword ptr [rsp+4],2
+ mov [rsp+8],rbx
+ mov qword ptr [rsp+16],0
+ mov rcx,rsp
+ sub rsp,32
+ call TrackMouseEvent
+ add rsp,64
+ xor eax,eax
+ LEAVE_
+5: cmp edx,0x2A3           # WM_MOUSELEAVE
+ jne 6f
+ mov dword ptr [rip+tp_hot],0
+ inv InvalidateRect,rbx,0,0
+ xor eax,eax
+ LEAVE_
+6: cmp edx,0x20            # WM_SETCURSOR: ours, set while pointing
+ jne 7f
+ mov eax,1
+ LEAVE_
+7: inv DefWindowProcW,rbx,rdx,r12,r13
+ LEAVE_
+# tp_at: ecx, edx = point in the window -> eax = id there (ids 10 and up answer), 0 none
+tp_at:
+ lea r10,[rip+tp_it]
+ mov r11d,[rip+tp_n]
+2: dec r11d
+ js 8f
+ mov eax,[r10]
+ cmp eax,10
+ jb 3f
+ cmp ecx,[r10+4]
+ jl 3f
+ cmp ecx,[r10+12]
+ jge 3f
+ cmp edx,[r10+8]
+ jl 3f
+ cmp edx,[r10+16]
+ jge 3f
+ ret
+3: add r10,32
+ jmp 2b
+8: xor eax,eax
+ ret
+
+# ---- choosing -----------------------------------------------------------------------------
+# tp_cur: -> rdx = the four colours of the tool shown
+tp_cur:
+ lea rdx,[rip+colors]
+ cmp dword ptr [rip+tp_tool],M_HIGH
+ jne 2f
+ lea rdx,[rip+hcolors]
+2: ret
+PROC tp_do                 # ecx = id pressed
+ mov ebx,ecx
+ lea eax,[rbx-100]         # the tool's colours: one is chosen
+ cmp eax,3
+ ja 2f
+ mov [rip+coloridx],eax
+ jmp 8f
+2: lea eax,[rbx-200]       # a ready-made colour, or one used last: the chosen one takes it
+ cmp eax,19
+ ja 21f
+ lea rcx,[rip+cl_presets]
+ cmp dword ptr [rip+tp_tool],M_HIGH
+ jne 22f
+ lea rcx,[rip+hl_presets]
+22: mov eax,[rcx+rax*4]
+ jmp 23f
+21: lea eax,[rbx-300]
+ cmp eax,CL_RECENT-1
+ ja 3f
+ lea rcx,[rip+cl_recent]
+ mov eax,[rcx+rax*4]
+23: call tp_cur
+ mov ecx,[rip+coloridx]
+ mov [rdx+rcx*4],eax
+ mov ecx,eax
+ call color_used
+ jmp 8f
+3: cmp ebx,400             # another colour: the palette with the Windows picker
+ jne 4f
+ call tp_close
+ call color_pick
+ call tp_save
+ LEAVE_
+4: lea eax,[rbx-500]       # text size
+ cmp eax,7
+ ja 41f
+ lea rcx,[rip+tp_tsizes]
+ mov eax,[rcx+rax*4]
+ mov [rip+textsize],eax
+ jmp 8f
+41: cmp ebx,510
+ jne 42f
+ cmp dword ptr [rip+textsize],6
+ jle 8f
+ sub dword ptr [rip+textsize],2
+ jmp 8f
+42: cmp ebx,511
+ jne 43f
+ cmp dword ptr [rip+textsize],96
+ jge 8f
+ add dword ptr [rip+textsize],2
+ jmp 8f
+43: cmp ebx,512            # pen: thinner, thicker along the list
+ jne 44f
+ mov eax,[rip+pen_sz]
+ lea rcx,[rip+tp_psizes]
+ mov edx,6
+431: cmp [rcx+rdx*4],eax
+ jl 432f
+ dec edx
+ jns 431b
+ jmp 8f
+432: mov eax,[rcx+rdx*4]
+ mov [rip+pen_sz],eax
+ jmp 8f
+44: cmp ebx,513
+ jne 45f
+ mov eax,[rip+pen_sz]
+ lea rcx,[rip+tp_psizes]
+ xor edx,edx
+441: cmp [rcx+rdx*4],eax
+ jg 432b
+ inc edx
+ cmp edx,7
+ jb 441b
+ jmp 8f
+45: lea eax,[rbx-520]
+ cmp eax,6
+ ja 5f
+ lea rcx,[rip+tp_psizes]
+ mov eax,[rcx+rax*4]
+ mov [rip+pen_sz],eax
+ jmp 8f
+5: lea eax,[rbx-600]       # a font the computer has
+ cmp eax,NFONT-1
+ ja 6f
+ bt [rip+tp_avail],eax
+ jnc 9f
+ mov [rip+tx_font],eax
+ call edit_style
+ jmp 8f
+6: lea eax,[rbx-700]       # bold, italic, underline: as their buttons did
+ cmp eax,2
+ ja 7f
+ lea rcx,[rip+tx_bold]
+ xor dword ptr [rcx+rax*4],1
+ call edit_style
+ jmp 8f
+7: lea eax,[rbx-800]       # highlighter: mark, underline, strike out
+ cmp eax,2
+ ja 9f
+ mov [rip+hl_style],eax
+8: call tp_save
+ inv InvalidateRect,[rip+tp_hwnd],0,0
+ call redraw
+9: LEAVE_
+
+# ---- drawing ------------------------------------------------------------------------------
+PROC tp_paint,112          # rcx = dc
+ LOC _rc,0
+ LOC _r2,16
+ LOC _ch,32
+ LOC _f,40
+ LOC _w,48
+ mov r12,rcx
+ inv GetClientRect,[rip+tp_hwnd],_rc
+ inv fill,r12,_rc,0xC8C0B8
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ inv fill,r12,_rc,0xFFFFFF
+ inv SetBkMode,r12,1
+ inv SelectObject,r12,[rip+font_ui]
+ lea r15,[rip+tp_it]
+ mov r14d,[rip+tp_n]
+.Ltp_next:
+ dec r14d
+ js 9f
+ mov ebx,[r15]
+ movups xmm0,[r15+4]
+ movups [rbp+_rc],xmm0
+ cmp ebx,[rip+tp_hot]      # under the pointer
+ jne 1f
+ cmp ebx,100
+ jb 1f
+ cmp ebx,400
+ jb 1f
+ inv fill,r12,_rc,0xF4F1EF
+1: call .Ltp_item
+ add r15,32
+ jmp .Ltp_next
+9: LEAVE_
+.Ltp_item:                 # ebx = id, _rc = its box, r15 = item
+ push rbx
+ sub rsp,48
+ cmp ebx,1
+ jne 2f
+ inv SetTextColor,r12,0x8A827C # a heading
+ mov rcx,[r15+24]
+ call u8w
+ inv DrawTextW,r12,rax,~0,_rc,0x24
+ jmp .Ltp_done
+2: cmp ebx,3               # the size shown
+ ja 3f
+ mov esi,[rip+textsize]
+ STR rcx,"%upt"
+ cmp ebx,2
+ je 21f
+ mov eax,[rip+pen_sz]      # pen: tenths
+ xor edx,edx
+ mov ecx,10
+ div ecx
+ mov esi,eax
+ mov edi,edx
+ STR rcx,"%u.%upt"
+21: call u8w
+ inv wsprintfW,+statbuf,rax,rsi,rdi
+ inv SetTextColor,r12,0x3A3430
+ inv DrawTextW,r12,+statbuf,~0,_rc,0x25
+ jmp .Ltp_done
+3: lea eax,[rbx-100]       # the tool's own colours: round, a ring round the chosen one
+ cmp eax,3
+ ja 4f
+ mov esi,eax
+ call tp_cur
+ mov edi,[rdx+rsi*4]
+ cmp esi,[rip+coloridx]
+ jne 31f
+ mov ecx,ACCENT
+ xor edx,edx
+ call .Ltp_disc
+ SCALE edx,3
+ mov ecx,0xFFFFFF
+ call .Ltp_disc
+ SCALE edx,5
+ jmp 32f
+31: mov ecx,0xC8C0B8
+ SCALE edx,2
+ call .Ltp_disc
+ SCALE edx,3
+32: mov ecx,edi
+ call .Ltp_disc
+ jmp .Ltp_done
+4: lea eax,[rbx-200]       # ready-made and recent colours: squares
+ cmp eax,CL_RECENT+99
+ ja 5f
+ cmp eax,19
+ jbe 41f
+ cmp eax,100
+ jb 5f
+ lea rcx,[rip+cl_recent]
+ sub eax,100
+ mov edi,[rcx+rax*4]
+ jmp 42f
+41: lea rcx,[rip+cl_presets]
+ cmp dword ptr [rip+tp_tool],M_HIGH
+ jne 411f
+ lea rcx,[rip+hl_presets]
+411: mov edi,[rcx+rax*4]
+42: mov r8d,0xD0C8C0
+ cmp ebx,[rip+tp_hot]
+ jne 43f
+ mov r8d,0x3A3430
+43: inv fill,r12,_rc,r8
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ inv fill,r12,_rc,rdi
+ jmp .Ltp_done
+5: cmp ebx,400             # a button with words
+ jne 6f
+ call .Ltp_frame
+ inv SetTextColor,r12,0x3A3430
+ mov rcx,[r15+24]
+ call u8w
+ inv DrawTextW,r12,rax,~0,_rc,0x25
+ jmp .Ltp_done
+6: lea eax,[rbx-500]       # text sizes
+ cmp eax,7
+ ja 7f
+ lea rcx,[rip+tp_tsizes]
+ mov edi,[rcx+rax*4]
+ xor esi,esi
+ cmp edi,[rip+textsize]
+ sete sil
+ call .Ltp_chip
+ STR rcx,"%u"
+ call u8w
+ inv wsprintfW,+statbuf,rax,rdi
+ inv DrawTextW,r12,+statbuf,~0,_rc,0x25
+ jmp .Ltp_done
+7: lea eax,[rbx-510]       # - and +
+ cmp eax,3
+ ja 8f
+ xor esi,esi
+ call .Ltp_chip
+ mov eax,0xE738            # minus
+ test ebx,1
+ jz 71f
+ mov eax,0xE710            # plus
+71: mov [rbp+_ch],ax
+ inv SelectObject,r12,[rip+font_sm_ico]
+ inv DrawTextW,r12,_ch,1,_rc,0x25
+ inv SelectObject,r12,[rip+font_ui]
+ jmp .Ltp_done
+8: lea eax,[rbx-520]       # pen thickness: a line that thick
+ cmp eax,6
+ ja 10f
+ lea rcx,[rip+tp_psizes]
+ mov edi,[rcx+rax*4]
+ xor esi,esi
+ cmp edi,[rip+pen_sz]
+ sete sil
+ call .Ltp_chip
+ SCALE r13d,16
+ mov eax,edi               # tenths of a point -> pixels: * dpi / 720
+ imul eax,[rip+dpi]
+ cdq
+ mov ecx,720
+ idiv ecx
+ cmp eax,1
+ adc eax,0
+ cmp eax,r13d
+ cmovg eax,r13d
+ mov ecx,[rbp+_rc+4]
+ add ecx,[rbp+_rc+12]
+ sub ecx,eax
+ sar ecx,1
+ mov [rbp+_rc+4],ecx
+ add ecx,eax
+ mov [rbp+_rc+12],ecx
+ SCALE eax,6
+ add [rbp+_rc],eax
+ sub [rbp+_rc+8],eax
+ inv fill,r12,_rc,0x3A3430
+ jmp .Ltp_done
+10: lea eax,[rbx-600]      # a font, in its own face
+ cmp eax,NFONT-1
+ ja 11f
+ mov edi,eax
+ xor esi,esi
+ cmp edi,[rip+tx_font]
+ sete sil
+ call .Ltp_chip
+ SCALE r13d,14
+ mov eax,edi
+ call tx_face
+ inv mkfont,rax,r13,400
+ mov [rbp+_f],rax
+ inv SelectObject,r12,rax
+ mov r8d,0x3A3430
+ bt [rip+tp_avail],edi
+ jc 101f
+ mov r8d,0xC0BAB5          # not on this computer
+101: test esi,esi
+ jz 102f
+ mov r8d,ACCENT
+102: inv SetTextColor,r12,r8
+ mov rcx,[r15+24]
+ call u8w
+ inv DrawTextW,r12,rax,~0,_rc,0x25
+ inv SelectObject,r12,[rip+font_ui]
+ inv DeleteObject,[rbp+_f]
+ jmp .Ltp_done
+11: lea eax,[rbx-700]      # bold, italic, underline
+ cmp eax,2
+ ja 12f
+ lea rcx,[rip+tx_bold]
+ mov esi,[rcx+rax*4]
+ lea rcx,[rip+tp_biu]
+ movzx eax,word ptr [rcx+rax*2]
+ mov [rbp+_ch],ax
+ call .Ltp_chip
+ inv SelectObject,r12,[rip+font_ico]
+ inv DrawTextW,r12,_ch,1,_rc,0x25
+ inv SelectObject,r12,[rip+font_ui]
+ jmp .Ltp_done
+12: lea eax,[rbx-800]      # highlighter shapes
+ cmp eax,2
+ ja .Ltp_done
+ xor esi,esi
+ cmp eax,[rip+hl_style]
+ sete sil
+ call .Ltp_chip
+ mov rcx,[r15+24]
+ call u8w
+ inv DrawTextW,r12,rax,~0,_rc,0x25
+.Ltp_done:
+ add rsp,48
+ pop rbx
+ ret
+.Ltp_frame:                # _rc: a light frame
+ sub rsp,40
+ inv fill,r12,_rc,0xDDD9D6
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ mov r8d,0xFFFFFF
+ cmp ebx,[rip+tp_hot]
+ jne 2f
+ mov r8d,0xF4F1EF
+2: inv fill,r12,_rc,r8
+ dec dword ptr [rbp+_rc]
+ dec dword ptr [rbp+_rc+4]
+ inc dword ptr [rbp+_rc+8]
+ inc dword ptr [rbp+_rc+12]
+ add rsp,40
+ ret
+.Ltp_chip:                 # _rc, esi = 1 when chosen: framed, or tinted when chosen
+ sub rsp,40
+ test esi,esi
+ jnz 2f
+ call .Ltp_frame
+ inv SetTextColor,r12,0x3A3430
+ add rsp,40
+ ret
+2: inv fill,r12,_rc,0xE8B48A
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ inv fill,r12,_rc,0xFBEBDD
+ dec dword ptr [rbp+_rc]
+ dec dword ptr [rbp+_rc+4]
+ inc dword ptr [rbp+_rc+8]
+ inc dword ptr [rbp+_rc+12]
+ inv SetTextColor,r12,ACCENT
+ add rsp,40
+ ret
+.Ltp_disc:                 # ecx = colour, edx = inset: a disc in _rc
+ push rbx
+ push rsi
+ sub rsp,56
+ mov ebx,ecx
+ mov esi,edx
+ inv SetDCBrushColor,r12,rbx
+ inv GetStockObject,18
+ inv SelectObject,r12,rax
+ inv GetStockObject,8      # NULL_PEN
+ inv SelectObject,r12,rax
+ mov edx,[rbp+_rc]
+ add edx,esi
+ mov r8d,[rbp+_rc+4]
+ add r8d,esi
+ mov r9d,[rbp+_rc+8]
+ sub r9d,esi
+ inc r9d
+ mov eax,[rbp+_rc+12]
+ sub eax,esi
+ inc eax
+ inv Ellipse,r12,rdx,r8,r9,rax
+ add rsp,56
+ pop rsi
+ pop rbx
+ ret
+.section .rdata,"dr"
+ .p2align 1
+tp_biu: .short 0xE8DD,0xE8DB,0xE8DC
+.text
