@@ -307,6 +307,7 @@ pan_on: .long 1
 pan_cur: .long -1           # the panel's width while it slides in or out, else -1
 pan_from: .long 0
 pan_t0: .long 0
+ph_hot: .long 0            # the pointer is on the panel's handle
 pancur: .long -1
 
 # ---- zero-initialised storage ------------------------------------------------
@@ -432,6 +433,7 @@ pancur: .long -1
  VAR oldeditproc
  VAR font_ui
  VAR font_ico
+ VAR font_sm_ico
  VAR font_big
  VAR backdc
  VAR backbmp

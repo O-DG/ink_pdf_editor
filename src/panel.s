@@ -717,6 +717,94 @@ PROC pan_slide
  inv LeaveCriticalSection,+g_lock
  call view_changed
  LEAVE_
+# ph_rect: rcx = RECT*: the handle at the panel's edge (also when it is hidden) -> eax = 0 when
+#  there is none (no document, the merge screen)
+PROC ph_rect
+ mov rsi,rcx
+ xor eax,eax
+ cmp dword ptr [rip+npages],0
+ je 9f
+ cmp dword ptr [rip+mg_on],0
+ jne 9f
+ SCALE ecx,14              # (SCALE takes eax)
+ mov eax,[rip+viewx]
+ mov [rsi],eax
+ add eax,ecx
+ mov [rsi+8],eax
+ SCALE ecx,22
+ mov eax,[rip+clienth]
+ add eax,[rip+barh]
+ sar eax,1
+ mov edx,eax
+ sub eax,ecx
+ mov [rsi+4],eax
+ add edx,ecx
+ mov [rsi+12],edx
+ mov eax,1
+9: LEAVE_
+# ph_in: ecx, edx = client point -> eax = 1 when on the handle
+PROC ph_in,16
+ LOC _rc,0
+ mov r12d,ecx
+ mov r13d,edx
+ inv ph_rect,_rc
+ test eax,eax
+ jz 9f
+ xor eax,eax
+ cmp r12d,[rbp+_rc]
+ jl 9f
+ cmp r12d,[rbp+_rc+8]
+ jge 9f
+ cmp r13d,[rbp+_rc+4]
+ jl 9f
+ cmp r13d,[rbp+_rc+12]
+ jge 9f
+ mov eax,1
+9: LEAVE_
+# ph_hover: ecx, edx = pointer: the handle lights up under it
+PROC ph_hover
+ xor eax,eax
+ cmp dword ptr [rip+drag],D_NONE
+ jne 2f
+ call ph_in
+2: cmp eax,[rip+ph_hot]
+ je 9f
+ mov [rip+ph_hot],eax
+ call redraw
+9: LEAVE_
+# ph_paint: rcx = dc: a small tab on the edge with an arrow: in when the panel shows, out when not
+PROC ph_paint,32
+ LOC _rc,0
+ LOC _ch,16
+ mov r12,rcx
+ inv ph_rect,_rc
+ test eax,eax
+ jz 9f
+ dec dword ptr [rbp+_rc]   # over the panel's edge line
+ inv fill,r12,_rc,0xDDD9D6
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ mov r8d,0xF7F5F4
+ cmp dword ptr [rip+ph_hot],0
+ je 2f
+ mov r8d,0xE8E3DF
+2: inv fill,r12,_rc,r8
+ mov eax,0xE76C            # chevron right: it comes out
+ cmp dword ptr [rip+pan_on],0
+ je 3f
+ mov eax,0xE76B            # chevron left: it goes in
+3: mov [rbp+_ch],ax
+ inv SetBkMode,r12,1
+ inv SelectObject,r12,[rip+font_sm_ico]
+ mov r8d,0x8A827C
+ cmp dword ptr [rip+ph_hot],0
+ je 4f
+ mov r8d,0x3A322C
+4: inv SetTextColor,r12,r8
+ inv DrawTextW,r12,_ch,1,_rc,0x25
+9: LEAVE_
 # pan_paint: rcx = dc: the panel; while it slides, cut at its edge and moved left by what is hidden
 PROC pan_paint
  mov r12,rcx

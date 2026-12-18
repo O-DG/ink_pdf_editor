@@ -694,6 +694,10 @@ def test_panelslide():
         w=peek(a,'pan_w');a.cmd(60,.06);v=peek(a,'viewx');ok(0<v<w,'hiding: half way after a moment (%d of %d)'%(v,w))
         time.sleep(.4);ok(peek(a,'viewx')==0 and peek(a,'pan_cur')==-1,'then gone')
         a.cmd(60,.06);v=peek(a,'viewx');ok(0<v<w,'showing: it slides in (%d)'%v);time.sleep(.4);ok(peek(a,'viewx')==w,'then all there')
+        s_=a.dpi/96 if hasattr(a,'dpi') else 1;y=(peek(a,'clienth')+peek(a,'barh'))//2
+        x=w+int(7*s_);a.post(0x200,0,a.xy(x,y),.3);ok(peek(a,'ph_hot')==1,'the handle at the panel edge lights up under the pointer')
+        a.click(x,y,.6);ok(peek(a,'viewx')==0 and peek(a,'pan_on')==0,'clicking it hides the panel')
+        x=int(7*s_);a.click(x,y,.6);ok(peek(a,'viewx')==w and peek(a,'pan_on')==1,'the handle at the left edge brings it back')
     finally: a.kill()
 
 def test_panelpref():

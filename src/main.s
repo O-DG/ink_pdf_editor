@@ -261,7 +261,7 @@ PROC set_title,16
  inv SetWindowTextW,[rip+hwnd],+titlebuf
  LEAVE_
 PROC make_fonts
- .irp f,font_ui,font_ico,font_big
+ .irp f,font_ui,font_ico,font_big,font_sm_ico
  mov rcx,[rip+\f]
  test rcx,rcx
  jz 2f
@@ -283,6 +283,9 @@ PROC make_fonts
  SCALE edx,18
  inv mkfont,rbx,edx,400
  mov [rip+font_ico],rax
+ SCALE edx,10
+ inv mkfont,rbx,edx,400
+ mov [rip+font_sm_ico],rax
  SCALE ecx,54
  mov [rip+barh],ecx
  mov [rip+tbh],ecx
@@ -2750,6 +2753,7 @@ PROC on_paint,112
  inv paint_overlay,rbx
  inv fd_paint,rbx
  inv pan_paint,rbx
+ inv ph_paint,rbx
  jmp 3f
 2: inv rc_paint,rbx          # the files opened last
  mov esi,eax
@@ -2863,7 +2867,12 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  jne 311f
  inv rc_click,r12,r13      # the empty window: a file of the list
  jmp 9f
-311: cmp r12d,[rip+viewx]
+311: inv ph_in,r12,r13     # the handle at the panel's edge: in or out
+ test eax,eax
+ jz 312f
+ inv command,60
+ jmp 9f
+312: cmp r12d,[rip+viewx]
  jge 32f
  inv pan_down,r12,r13,r14
  jmp 9f
@@ -2959,6 +2968,7 @@ PROC on_move,16            # ecx, edx
  mov r13d,edx
  mov [rip+curx],ecx
  mov [rip+cury],edx
+ inv ph_hover,r12,r13
  mov eax,[rip+drag]
  cmp eax,D_PAN
  je 2f
@@ -3309,6 +3319,10 @@ PROC set_cursor
  mov edx,eax
  test eax,eax
  jnz 8f
+ inv ph_in,"dword ptr [rip+curx]","dword ptr [rip+cury]"
+ mov edx,32649             # the panel's handle
+ test eax,eax
+ jnz 8f
  mov edx,32512
  cmp dword ptr [rip+drag],D_PAN
  jne 2f
@@ -3501,6 +3515,7 @@ PROC wndproc,0x120
  call redraw
  jmp .Lwp_zero
 .Lwp_leave:
+ mov dword ptr [rip+ph_hot],0
  mov dword ptr [rip+hotbtn],0
  mov dword ptr [rip+rc_hot],-1
  call tip_reset
