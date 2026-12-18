@@ -1014,6 +1014,13 @@ PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag, r9d = fo
  STR rdx,"/InkF%u %u 0 R"
  inv wsprintfA,+fb_entry,rdx,r8,r8
 .Lfb_font:
+ cmp dword ptr [rip+fb_face],8 # NFONT (tool.s): an installed font: still there, and fit to be embedded
+ jne .Lfb_fok
+ inv fl_ok,+tx_fname
+ test eax,eax
+ jnz .Lfb_fok
+ mov dword ptr [rip+fb_face],0
+.Lfb_fok:
  mov r14d,400
  cmp dword ptr [rbp+_bold],0
  je 2f

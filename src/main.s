@@ -3600,6 +3600,7 @@ PROC wndproc,0x120
  MSG 0x215,.Lwp_lost
  MSG 0x20A,.Lwp_wheel
  MSG 0x20E,.Lwp_hwheel
+ MSG 0x1D,.Lwp_fontchg
  MSG 0x100,.Lwp_key
  MSG 0x101,.Lwp_keyup
  MSG 8,.Lwp_nofocus
@@ -3730,11 +3731,20 @@ PROC wndproc,0x120
  call redraw
  jmp .Lwp_zero
 .Lwp_wheel:
+ cmp qword ptr [rip+tp_hwnd],0 # over the tool options: they scroll
+ je .Lwp_wheel2
+ inv tp_wheel,rdi,r12
+ test eax,eax
+ jnz .Lwp_zero
+.Lwp_wheel2:
  mov ecx,edi
  sar ecx,16
  movzx edx,di
  mov r8d,r12d
  call on_wheel
+ jmp .Lwp_zero
+.Lwp_fontchg:              # WM_FONTCHANGE: the installed fonts are read again when wanted
+ mov dword ptr [rip+fl_ready],0
  jmp .Lwp_zero
 .Lwp_hwheel:
  mov ecx,edi

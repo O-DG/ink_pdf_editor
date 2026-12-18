@@ -45,9 +45,9 @@ pn_stgen: .long 0          # counts stamp choices: the others load it again
 pn_tready: .long 0         # pane: tools came from the host (until then it sends none)
 pn_posted: .long 0
  .p2align 3
-pn_tsent: .fill 20,4,0     # tools as last sent or taken
+pn_tsent: .fill 36,4,0     # tools as last sent or taken
 pn_ssent: .fill 4,4,0      # state for the toolbar, as last sent
-pn_tnow: .fill 20,4,0
+pn_tnow: .fill 36,4,0
 pn_snow: .fill 4,4,0
 pn_rs: .fill 16,4,0        # host: each pane's state for the toolbar
  .p2align 3
@@ -436,9 +436,9 @@ PROC pn_add
  call pn_tpack             # the window's tools are its tools
  lea rsi,[rip+pn_tnow]
  lea rdi,[rip+pn_tsent]
- mov ecx,18
+ mov ecx,34
  rep movsd
- inv pn_send,rbx,TAG_TOOLS,+pn_tsent,72
+ inv pn_send,rbx,TAG_TOOLS,+pn_tsent,136
  inv pn_setact,r13         # the toolbar works on it, the keys go to it
  inv SetFocus,rbx
 9: LEAVE_
@@ -961,7 +961,7 @@ PROC pn_tellact            # every pane learns whether it is the one
  inc ebx
  jmp 2b
 9: LEAVE_
-pn_tpack:                  # the tools -> pn_tnow (18 numbers)
+pn_tpack:                  # the tools -> pn_tnow (18 numbers, the installed font's name)
  lea rdx,[rip+pn_tnow]
  mov eax,[rip+mode]
  mov [rdx],eax
@@ -987,6 +987,11 @@ pn_tpack:                  # the tools -> pn_tnow (18 numbers)
  mov [rdx+64],eax
  mov eax,[rip+hl_style]
  mov [rdx+68],eax
+
+ .irp o,0,16,32,48
+ movups xmm0,[rip+tx_fname+\o]
+ movups [rdx+72+\o],xmm0
+ .endr
  ret
 pn_spack:                  # the open document's state for the toolbar -> pn_snow
  lea rdx,[rip+pn_snow]
@@ -1050,7 +1055,7 @@ pn_check:
  call pn_spack
  lea rsi,[rip+pn_tnow]
  lea rdi,[rip+pn_tsent]
- mov ecx,18
+ mov ecx,34
  repe cmpsd
  jne 3f
  cmp qword ptr [rip+pn_host],0
@@ -1080,19 +1085,19 @@ PROC pn_flush
  call pn_spack
  lea rsi,[rip+pn_tnow]
  lea rdi,[rip+pn_tsent]
- mov ecx,18
+ mov ecx,34
  repe cmpsd
  je 5f
  lea rsi,[rip+pn_tnow]
  lea rdi,[rip+pn_tsent]
- mov ecx,18
+ mov ecx,34
  rep movsd
  mov rcx,[rip+pn_host]
  test rcx,rcx
  jz 3f
  cmp dword ptr [rip+pn_tready],0
  je 5f
- inv pn_send,rcx,TAG_TOOLS,+pn_tsent,72
+ inv pn_send,rcx,TAG_TOOLS,+pn_tsent,136
  jmp 5f
 3: inv pn_bcast,0
 5: mov rcx,[rip+pn_host]   # a pane: its state for the toolbar
@@ -1117,7 +1122,7 @@ PROC pn_bcast
  mov rcx,[rcx+rbx*8]
  cmp rcx,r12
  je 3f
- inv pn_send,rcx,TAG_TOOLS,+pn_tsent,72
+ inv pn_send,rcx,TAG_TOOLS,+pn_tsent,136
 3: inc ebx
  jmp 2b
 9: LEAVE_
@@ -1140,7 +1145,7 @@ PROC pn_copy
  je 6f
  xor eax,eax
  LEAVE_
-2: cmp dword ptr [rbx+8],72
+2: cmp dword ptr [rbx+8],136
  jne 8f
  mov esi,[rip+mode]        # as it was
  mov edi,[rip+pn_stgen]
@@ -1171,16 +1176,17 @@ PROC pn_copy
  mov [rip+pen_sz],eax
  mov eax,[rdx+68]
  mov [rip+hl_style],eax
- movups xmm0,[rdx]         # taken: not sent back
- movups [rip+pn_tsent],xmm0
- movups xmm0,[rdx+16]
- movups [rip+pn_tsent+16],xmm0
- movups xmm0,[rdx+32]
- movups [rip+pn_tsent+32],xmm0
- mov rax,[rdx+48]
- mov [rip+pn_tsent+48],rax
- movups xmm0,[rdx+56]
- movups [rip+pn_tsent+56],xmm0
+ .irp o,0,16,32,48
+ movups xmm0,[rdx+72+\o]
+ movups [rip+tx_fname+\o],xmm0
+ .endr
+ mov word ptr [rip+tx_fname+62],0
+ .irp o,0,16,32,48,64,80,96,112
+ movups xmm0,[rdx+\o]      # taken: not sent back
+ movups [rip+pn_tsent+\o],xmm0
+ .endr
+ mov rax,[rdx+128]
+ mov [rip+pn_tsent+128],rax
  cmp qword ptr [rip+pn_host],0
  je 21f
  cmp dword ptr [rip+pn_tready],0 # the first from the host: send the state again

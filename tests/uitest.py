@@ -27,7 +27,7 @@ _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent','TextFont','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
+for _n in ('PanelOn','Recent','TextFont','TextFace','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -38,7 +38,7 @@ def _panel_back():
             except OSError: pass
 atexit.register(_panel_back)
 def _panel_shown():                # and the tools as they are at first
-    for n in ('PanelOn','TextFont','PenSize','HlStyle','TextSize'):
+    for n in ('PanelOn','TextFont','TextFace','PenSize','HlStyle','TextSize'):
         try: winreg.DeleteValue(_pk,n)
         except OSError: pass
 from PIL import Image
@@ -757,6 +757,23 @@ def test_tools():
         tp_open(a,11);tp_click(a,601);a.post(0x100,0x1B,0,.4);a.cmd(11)
         a.click(400+X,760,.8);a.settext('Gulim bold');a.enter();f=save(a,'font3.pdf');d=open(f,'rb').read()
         ok(b'+Gulim' in d and b'2 Tr' in d,'bold in a font without a bold face: drawn with an outline')
+        tp_open(a,11);n=peek(a,'fl_cnt');ok(n>0 and peek(a,'fl_tot')>n,'the installed fonts are listed too (%d)'%n)
+        h=W.HWND(peek(a,'tp_hwnd','<Q'));u.SendMessageW(h,0x20A,(-120&0xFFFF)<<16,0);ok(peek(a,'tp_fs')==3,'the wheel moves the list')
+        b=C.create_string_buffer(64*n);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['fl_names']),b,64*n,None)
+        L=[b.raw[64*k:64*k+64].decode('utf-16le').split('\0')[0] for k in range(n)]
+        nm=next((x for x in ('Georgia','Verdana','Consolas','Segoe UI','Tahoma') if x in L),None)
+        if nm:
+            tot=peek(a,'fl_tot');e=None
+            while e is None:
+                b=C.create_string_buffer(4*tot);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['fl_list']),b,4*tot,None)
+                v=struct.unpack('<%di'%tot,b.raw);i=v.index(8+L.index(nm));fs=peek(a,'tp_fs')
+                if fs<=i<fs+7: e=i-fs
+                else: tp_click(a,591,.15)
+            tp_click(a,600+e);ok(peek(a,'tx_font')==8,'an installed font chosen (%s)'%nm)
+            a.post(0x100,0x1B,0,.4);a.cmd(11);a.click(400+X,800,.8);a.settext('Installed '+nm);a.enter();f=save(a,'font4.pdf');d=open(f,'rb').read()
+            ok(('+'+nm.replace(' ','')).encode() in d and check_pdf.load(f) is not None,'written in the installed font')
+            v=winreg.QueryValueEx(_pk,'TextFace')[0]   # an App start clears them: read them as kept
+            ok(winreg.QueryValueEx(_pk,'TextFont')[0]==8 and v.decode('utf-16le').split('\0')[0]==nm,'the installed font is kept for the next start')
     finally: a.kill()
 
 def test_panelpref():

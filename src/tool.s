@@ -9,7 +9,9 @@
 .set TP_W,256              # width in DIP
 .set TP_PAD,12
 .set TP_MAXIT,96
-.set NFONT,8
+.set NFONT,8               # the fonts offered first; NFONT itself: one installed, named in tx_fname
+.set FL_MAX,512             # installed fonts listed
+.set FL_VIS,7              # rows of the list shown
 
 .section .rdata,"dr"
  .p2align 2
@@ -52,8 +54,12 @@ fnt_hn2: .asciz "취소선"
 
 .data
  .p2align 2
- .globl tx_font,pen_sz,hl_style,tp_hwnd,tp_tool
-tx_font: .long 0           # index in font_face
+ .globl tx_font,pen_sz,hl_style,tp_hwnd,tp_tool,tx_fname,fl_ready
+tx_font: .long 0           # index in font_face, or NFONT: an installed one, named in tx_fname
+fl_ready: .long 0          # the installed fonts were read (again after a font change)
+fl_cnt: .long 0
+fl_tot: .long 0            # rows in the list: the ones of font_face there are, then the installed
+tp_fs: .long 0             # the first row shown
 pen_sz: .long 18           # tenths of a point
 hl_style: .long 0          # 0 mark, 1 underline, 2 strike out
 tp_tool: .long 0           # the tool whose options show, 0 none
@@ -63,9 +69,15 @@ tp_avail: .long 0          # the fonts there are on this computer
 tp_cls: .long 0
  .p2align 3
 tp_hwnd: .quad 0
+ .p2align 4
+tx_fname: .fill 32,2,0     # UTF-16 face of the installed font chosen
 .bss
- .p2align 3
+ .p2align 4
 tp_it: .skip TP_MAXIT*32   # id, x0, y0, x1, y1, -, text
+fl_names: .skip FL_MAX*64  # the installed fonts, UTF-16 faces, sorted
+fl_tmp: .skip 64
+fl_list: .skip (NFONT+FL_MAX)*4 # the rows: font_face index, or NFONT + installed
+fl_pdf: .skip 64
 .text
 
 # ---- keeping it -------------------------------------------------------------------------
@@ -74,6 +86,17 @@ PROC tp_load               # at start
  inv reg_getd,+k_app,rdx,0
  cmp eax,NFONT
  jb 2f
+ jne .Ltl_zero
+ STR rcx,"TextFace"         # an installed font: its name
+ inv reg_getb,rcx,+tx_fname,64
+ mov word ptr [rip+tx_fname+62],0
+ test eax,eax
+ jz .Ltl_zero
+ cmp word ptr [rip+tx_fname],0
+ je .Ltl_zero
+ mov eax,NFONT
+ jmp 2f
+.Ltl_zero:
  xor eax,eax
 2: mov [rip+tx_font],eax
  STR rdx,"PenSize"
@@ -102,6 +125,11 @@ PROC tp_load               # at start
 PROC tp_save
  STR rdx,"TextFont"
  inv reg_setd,+k_app,rdx,"dword ptr [rip+tx_font]"
+ cmp dword ptr [rip+tx_font],NFONT
+ jne .Lts_nf
+ STR rcx,"TextFace"
+ inv reg_setb,rcx,+tx_fname,64
+.Lts_nf:
  STR rdx,"PenSize"
  inv reg_setd,+k_app,rdx,"dword ptr [rip+pen_sz]"
  STR rdx,"HlStyle"
@@ -115,7 +143,12 @@ PROC tp_save
 PROC tx_face
  cmp eax,NFONT
  jb 2f
- xor eax,eax
+ jne 1f
+ cmp word ptr [rip+tx_fname],0
+ je 1f
+ lea rax,[rip+tx_fname]    # an installed one
+ LEAVE_
+1: xor eax,eax
 2: imul eax,eax,24
  lea rcx,[rip+font_face]
  mov rcx,[rcx+rax]
@@ -125,7 +158,10 @@ PROC tx_face
 tx_pdfname:
  cmp eax,NFONT
  jb 2f
- xor eax,eax
+ jne 1f
+ cmp word ptr [rip+tx_fname],0
+ jne .Lpn_inst
+1: xor eax,eax
 2: imul eax,eax,24
  lea rcx,[rip+font_face]
  mov rax,[rcx+rax+16]
@@ -134,10 +170,329 @@ tx_pdfname:
 tx_hasbold:
  cmp eax,NFONT
  jb 2f
+ je fl_hasbold
  xor eax,eax
 2: lea rcx,[rip+font_bold]
  movzx eax,byte ptr [rcx+rax]
  ret
+.Lpn_inst:                 # an installed font: its letters and digits (else a name of ours)
+ lea rcx,[rip+tx_fname]
+ lea rdx,[rip+fl_pdf]
+.Lpn_ch:
+ movzx eax,word ptr [rcx]
+ add rcx,2
+ test eax,eax
+ jz .Lpn_end
+ lea r8d,[rax-48]
+ cmp r8d,9
+ jbe .Lpn_put
+ mov r8d,eax
+ or r8d,32
+ sub r8d,97
+ cmp r8d,25
+ ja .Lpn_ch
+.Lpn_put:
+ mov [rdx],al
+ inc rdx
+ lea rax,[rip+fl_pdf+48]
+ cmp rdx,rax
+ jb .Lpn_ch
+.Lpn_end:
+ mov byte ptr [rdx],0
+ lea rax,[rip+fl_pdf]
+ cmp rdx,rax
+ jne .Lpn_ret
+ lea rax,[rip+fl_pdf_def]
+.Lpn_ret:
+ ret
+.section .rdata,"dr"
+fl_pdf_def: .asciz "InkFont"
+.text
+# fl_hasbold: -> eax = 1 when the installed font chosen has a bold face of its own
+PROC fl_hasbold,16
+ LOC _w,0
+ inv CreateCompatibleDC,0
+ mov r12,rax
+ inv mkfont,+tx_fname,64,700
+ mov r13,rax
+ inv SelectObject,r12,r13
+ mov r14,rax
+ mov dword ptr [rbp+_w],0
+ inv GetFontData,r12,0x322F534F,4,_w,2 # OS/2 usWeightClass of what GDI took
+ movzx eax,word ptr [rbp+_w]
+ xchg al,ah
+ mov esi,eax
+ inv SelectObject,r12,r14
+ inv DeleteObject,r13
+ inv DeleteDC,r12
+ xor eax,eax
+ cmp esi,600
+ setae al
+ LEAVE_
+# fl_ok: rcx = UTF-16 face -> eax = 1 when it is there with TrueType outlines that may be
+#  embedded (OpenType with PostScript outlines, bitmaps and fonts that forbid it are left out)
+PROC fl_ok,96
+ LOC _face,0
+ LOC _fs,72
+ mov rbx,rcx
+ xor esi,esi
+ inv CreateCompatibleDC,0
+ mov r12,rax
+ inv mkfont,rbx,16,400
+ mov r13,rax
+ inv SelectObject,r12,r13
+ mov r14,rax
+ inv GetTextFaceW,r12,32,_face
+ inv lstrcmpiW,_face,rbx
+ test eax,eax
+ jnz .Lfo_end
+ inv GetFontData,r12,0x66796C67,0,0,0 # glyf
+ cmp eax,-1
+ je .Lfo_end
+ test eax,eax
+ jz .Lfo_end
+ mov dword ptr [rbp+_fs],0
+ inv GetFontData,r12,0x322F534F,8,_fs,2 # OS/2 fsType
+ cmp eax,2
+ jne .Lfo_end
+ movzx eax,word ptr [rbp+_fs]
+ xchg al,ah
+ mov ecx,eax
+ and ecx,15
+ cmp ecx,2                 # restricted: not to be embedded
+ je .Lfo_end
+ test eax,0x200            # bitmaps only
+ jnz .Lfo_end
+ mov esi,1
+.Lfo_end:
+ inv SelectObject,r12,r14
+ inv DeleteObject,r13
+ inv DeleteDC,r12
+ mov eax,esi
+ LEAVE_
+# fl_cb: EnumFontFamiliesExW's callback: rcx = ENUMLOGFONTEXW*, rdx = NEWTEXTMETRICEXW*,
+#  r8d = type: each TrueType family once
+PROC fl_cb
+ mov rbx,rcx
+ test r8d,4                # TRUETYPE_FONTTYPE
+ jz .Lfc_end
+ test dword ptr [rdx+60],0x20000 # NTM_PS_OPENTYPE
+ jnz .Lfc_end
+ cmp byte ptr [rbx+23],2   # symbols
+ je .Lfc_end
+ movzx eax,word ptr [rbx+28]
+ test eax,eax
+ jz .Lfc_end
+ cmp eax,0x40              # '@': the vertical twin
+ je .Lfc_end
+ lea r12,[rbx+28]
+ xor esi,esi
+.Lfc_dup:
+ cmp esi,[rip+fl_cnt]
+ jae .Lfc_add
+ mov eax,esi
+ shl eax,6
+ lea rcx,[rip+fl_names]
+ add rcx,rax
+ inv lstrcmpiW,rcx,r12
+ test eax,eax
+ jz .Lfc_end
+ inc esi
+ jmp .Lfc_dup
+.Lfc_add:
+ mov eax,[rip+fl_cnt]
+ cmp eax,FL_MAX
+ jae .Lfc_end
+ shl eax,6
+ lea rdi,[rip+fl_names]
+ add rdi,rax
+ .irp o,0,16,32,48
+ movups xmm0,[r12+\o]
+ movups [rdi+\o],xmm0
+ .endr
+ mov word ptr [rdi+62],0
+ inc dword ptr [rip+fl_cnt]
+.Lfc_end:
+ mov eax,1
+ LEAVE_
+# fl_init: the installed fonts -> fl_names, fl_cnt (once, or again after a font change)
+PROC fl_init,112
+ LOC _lf,0
+ cmp dword ptr [rip+fl_ready],0
+ jne .Lfi_end
+ mov dword ptr [rip+fl_ready],1
+ mov dword ptr [rip+fl_cnt],0
+ lea rdi,[rbp+_lf]
+ xor eax,eax
+ mov ecx,96
+ rep stosb
+ mov byte ptr [rbp+_lf+23],1 # DEFAULT_CHARSET: every family
+ inv CreateCompatibleDC,0
+ mov r12,rax
+ inv EnumFontFamiliesExW,r12,_lf,+fl_cb,0,0
+ inv DeleteDC,r12
+ xor ebx,ebx               # keep those that are not offered first already, and work
+ xor edi,edi
+.Lfi_f:
+ cmp ebx,[rip+fl_cnt]
+ jae .Lfi_sort
+ mov eax,ebx
+ shl eax,6
+ lea r13,[rip+fl_names]
+ add r13,rax
+ xor r14d,r14d
+.Lfi_b:
+ imul eax,r14d,24
+ lea rcx,[rip+font_face]
+ mov rcx,[rcx+rax]
+ call u8w
+ inv lstrcmpiW,r13,rax
+ test eax,eax
+ jz .Lfi_skip
+ imul eax,r14d,24
+ lea rcx,[rip+font_face]
+ mov rcx,[rcx+rax+8]
+ call u8w
+ inv lstrcmpiW,r13,rax
+ test eax,eax
+ jz .Lfi_skip
+ inc r14d
+ cmp r14d,NFONT
+ jb .Lfi_b
+ inv fl_ok,r13
+ test eax,eax
+ jz .Lfi_skip
+ mov eax,edi
+ shl eax,6
+ lea rcx,[rip+fl_names]
+ add rcx,rax
+ .irp o,0,16,32,48
+ movups xmm0,[r13+\o]
+ movups [rcx+\o],xmm0
+ .endr
+ inc edi
+.Lfi_skip:
+ inc ebx
+ jmp .Lfi_f
+.Lfi_sort:                 # by name
+ mov [rip+fl_cnt],edi
+ mov ebx,1
+.Lfs_i:
+ cmp ebx,[rip+fl_cnt]
+ jae .Lfi_end
+ mov eax,ebx
+ shl eax,6
+ lea rsi,[rip+fl_names]
+ add rsi,rax
+ .irp o,0,16,32,48
+ movups xmm0,[rsi+\o]
+ movups [rip+fl_tmp+\o],xmm0
+ .endr
+ mov edi,ebx
+.Lfs_j:
+ test edi,edi
+ jz .Lfs_put
+ lea eax,[rdi-1]
+ shl eax,6
+ lea r13,[rip+fl_names]
+ add r13,rax
+ inv lstrcmpiW,r13,+fl_tmp
+ test eax,eax
+ jle .Lfs_put
+ .irp o,0,16,32,48
+ movups xmm0,[r13+\o]
+ movups [r13+64+\o],xmm0
+ .endr
+ dec edi
+ jmp .Lfs_j
+.Lfs_put:
+ mov eax,edi
+ shl eax,6
+ lea rcx,[rip+fl_names]
+ add rcx,rax
+ .irp o,0,16,32,48
+ movups xmm0,[rip+fl_tmp+\o]
+ movups [rcx+\o],xmm0
+ .endr
+ inc ebx
+ jmp .Lfs_i
+.Lfi_end:
+ LEAVE_
+# fl_issel: ecx = row's font (font_face index, or NFONT + installed) -> eax = 1 when chosen
+PROC fl_issel
+ cmp ecx,NFONT
+ jae 2f
+ xor eax,eax
+ cmp ecx,[rip+tx_font]
+ sete al
+ LEAVE_
+2: xor eax,eax
+ cmp dword ptr [rip+tx_font],NFONT
+ jne 9f
+ sub ecx,NFONT
+ shl ecx,6
+ lea rdx,[rip+fl_names]
+ add rcx,rdx
+ inv lstrcmpiW,rcx,+tx_fname
+ mov ecx,eax
+ xor eax,eax
+ test ecx,ecx
+ sete al
+9: LEAVE_
+# fl_face: eax = row's font -> rax = UTF-16 face; edx = 1 when installed
+fl_face:
+ cmp eax,NFONT
+ jae 2f
+ sub rsp,40
+ call tx_face
+ add rsp,40
+ xor edx,edx
+ ret
+2: sub eax,NFONT
+ shl eax,6
+ lea rcx,[rip+fl_names]
+ add rax,rcx
+ mov edx,1
+ ret
+# tp_scroll: ecx = rows: the font list moves
+PROC tp_scroll
+ mov eax,[rip+tp_fs]
+ add eax,ecx
+ mov edx,[rip+fl_tot]
+ sub edx,FL_VIS
+ cmp eax,edx
+ cmovg eax,edx
+ xor ecx,ecx
+ cmp eax,ecx
+ cmovl eax,ecx
+ cmp eax,[rip+tp_fs]
+ je 9f
+ mov [rip+tp_fs],eax
+ mov rcx,[rip+tp_hwnd]
+ test rcx,rcx
+ jz 9f
+ inv InvalidateRect,rcx,0,0
+9: LEAVE_
+# tp_wheel: rcx = wParam, rdx = lParam of a wheel turn in the main window -> eax = 1 when
+#  it was over the options (they scroll)
+PROC tp_wheel
+ mov rbx,rcx
+ mov r12,rdx
+ movsx ecx,r12w
+ mov eax,r12d
+ sar eax,16
+ shl rax,32
+ or rcx,rax
+ inv WindowFromPoint,rcx
+ test rax,rax
+ jz 8f
+ cmp rax,[rip+tp_hwnd]
+ jne 8f
+ inv SendMessageW,rax,0x20A,rbx,r12
+ mov eax,1
+ LEAVE_
+8: xor eax,eax
+ LEAVE_
 
 # tp_fonts: which of the fonts this computer has -> tp_avail
 PROC tp_fonts,64
@@ -176,6 +531,53 @@ PROC tp_fonts,64
  bts r13d,0                # the default is always offered
  mov [rip+tp_avail],r13d
  inv DeleteDC,r12
+ call fl_init              # the rows: those offered first that are here, then the installed
+ lea rdx,[rip+fl_list]
+ xor eax,eax
+ xor ecx,ecx
+.Ltf_b:
+ bt r13d,ecx
+ jnc .Ltf_bn
+ mov [rdx+rax*4],ecx
+ inc eax
+.Ltf_bn:
+ inc ecx
+ cmp ecx,NFONT
+ jb .Ltf_b
+ xor ecx,ecx
+.Ltf_i:
+ cmp ecx,[rip+fl_cnt]
+ jae .Ltf_id
+ lea r8d,[rcx+NFONT]
+ mov [rdx+rax*4],r8d
+ inc eax
+ inc ecx
+ jmp .Ltf_i
+.Ltf_id:
+ mov [rip+fl_tot],eax
+ xor ebx,ebx               # the chosen one in sight
+.Ltf_s:
+ cmp ebx,[rip+fl_tot]
+ jae .Ltf_end
+ lea rcx,[rip+fl_list]
+ mov ecx,[rcx+rbx*4]
+ call fl_issel
+ test eax,eax
+ jnz .Ltf_f
+ inc ebx
+ jmp .Ltf_s
+.Ltf_f:
+ cmp ebx,[rip+tp_fs]
+ jge .Ltf_f2
+ mov [rip+tp_fs],ebx
+.Ltf_f2:
+ lea eax,[rbx-FL_VIS+1]
+ cmp eax,[rip+tp_fs]
+ jle .Ltf_end
+ mov [rip+tp_fs],eax
+.Ltf_end:
+ xor ecx,ecx
+ call tp_scroll            # inside the list
  LEAVE_
 
 # ---- the layout -------------------------------------------------------------------------
@@ -253,34 +655,65 @@ PROC tp_layout
  cmp dword ptr [rip+tp_tool],M_TEXT
  jne 3f
  TPLABEL "글꼴"
- SCALE eax,26              # the fonts, two to a row
+ mov r14d,r13d             # the list: a frame, rows, and the arrows beside them
+ SCALE eax,FL_VIS*24
+ add eax,2
  mov [rip+tp_rh],eax
- xor ebx,ebx
-2: mov eax,ebx
- and eax,1
- imul eax,eax,TP_W/2-TP_PAD+3
- call sc
- add eax,[rip+tp_pad]
- mov edx,eax
- SCALE eax,TP_W/2-TP_PAD-3
- mov r8d,eax
- mov r14d,r13d
- mov eax,ebx
- shr eax,1
- imul eax,eax,30
- call sc
- add r13d,eax
- lea ecx,[rbx+600]
- imul eax,ebx,24
- lea r9,[rip+font_face]
- mov r9,[r9+rax+8]
+ mov ecx,4
+ mov edx,[rip+tp_pad]
+ mov r8d,[rip+tp_wpx]
+ sub r8d,edx
+ sub r8d,edx
+ xor r9d,r9d
  call tp_put
- mov r13d,r14d
+ SCALE eax,24
+ mov [rip+tp_rh],eax
+ lea r13d,[r14+1]
+ xor ebx,ebx
+.Ltl_row:
+ SCALE r10d,20
+ lea ecx,[rbx+600]
+ mov edx,[rip+tp_pad]
+ inc edx
+ mov r8d,[rip+tp_wpx]
+ sub r8d,edx
+ sub r8d,edx
+ sub r8d,r10d
+ xor r9d,r9d
+ call tp_put
+ add r13d,[rip+tp_rh]
  inc ebx
- cmp ebx,NFONT
- jb 2b
- SCALE eax,NFONT/2*30+6
- add r13d,eax
+ cmp ebx,FL_VIS
+ jb .Ltl_row
+ SCALE esi,18
+ mov r15d,[rip+tp_wpx]
+ sub r15d,[rip+tp_pad]
+ sub r15d,esi
+ dec r15d
+ lea r13d,[r14+1]
+ mov ecx,590
+ mov edx,r15d
+ mov r8d,esi
+ xor r9d,r9d
+ call tp_put
+ SCALE eax,(FL_VIS-1)*24
+ lea r13d,[r14+rax+1]
+ mov ecx,591
+ mov edx,r15d
+ mov r8d,esi
+ xor r9d,r9d
+ call tp_put
+ SCALE eax,(FL_VIS-2)*24
+ mov [rip+tp_rh],eax
+ SCALE eax,24
+ lea r13d,[r14+rax+1]
+ mov ecx,5
+ mov edx,r15d
+ mov r8d,esi
+ xor r9d,r9d
+ call tp_put
+ SCALE eax,FL_VIS*24+10
+ lea r13d,[r14+rax+2]
  TPLABEL "글자 크기"
  SCALE eax,28
  mov [rip+tp_rh],eax
@@ -553,7 +986,20 @@ PROC tp_proc,96            # rcx = hwnd, edx = msg, r8 = wParam, r9 = lParam
  jne 7f
  mov eax,1
  LEAVE_
-7: inv DefWindowProcW,rbx,rdx,r12,r13
+7: cmp edx,0x20A           # the wheel: the font list moves
+ jne 71f
+ cmp dword ptr [rip+tp_tool],M_TEXT
+ jne 72f
+ mov eax,r12d
+ sar eax,16
+ cdq
+ mov ecx,-40
+ idiv ecx
+ mov ecx,eax
+ call tp_scroll
+72: xor eax,eax
+ LEAVE_
+71: inv DefWindowProcW,rbx,rdx,r12,r13
  LEAVE_
 # tp_at: ecx, edx = point in the window -> eax = id there (ids 10 and up answer), 0 none
 tp_at:
@@ -669,13 +1115,38 @@ PROC tp_do                 # ecx = id pressed
  mov eax,[rcx+rax*4]
  mov [rip+pen_sz],eax
  jmp 8f
-5: lea eax,[rbx-600]       # a font the computer has
- cmp eax,NFONT-1
+5: cmp ebx,590             # the font list a page up, down
+ jne 51f
+ mov ecx,-(FL_VIS-1)
+ call tp_scroll
+ LEAVE_
+51: cmp ebx,591
+ jne 52f
+ mov ecx,FL_VIS-1
+ call tp_scroll
+ LEAVE_
+52: lea eax,[rbx-600]      # a font
+ cmp eax,FL_VIS-1
  ja 6f
- bt [rip+tp_avail],eax
- jnc 9f
+ add eax,[rip+tp_fs]
+ cmp eax,[rip+fl_tot]
+ jae 9f
+ lea rcx,[rip+fl_list]
+ mov eax,[rcx+rax*4]
+ cmp eax,NFONT
+ jae 53f
  mov [rip+tx_font],eax
- call edit_style
+ jmp 54f
+53: sub eax,NFONT          # an installed one: by its name
+ shl eax,6
+ lea rcx,[rip+fl_names]
+ add rcx,rax
+ .irp o,0,16,32,48
+ movups xmm0,[rcx+\o]
+ movups [rip+tx_fname+\o],xmm0
+ .endr
+ mov dword ptr [rip+tx_font],NFONT
+54: call edit_style
  jmp 8f
 6: lea eax,[rbx-700]       # bold, italic, underline: as their buttons did
  cmp eax,2
@@ -732,6 +1203,10 @@ PROC tp_paint,112          # rcx = dc
 .Ltp_item:                 # ebx = id, _rc = its box, r15 = item
  push rbx
  sub rsp,48
+ cmp ebx,4
+ je .Ltp_lbox
+ cmp ebx,5
+ je .Ltp_track
  cmp ebx,1
  jne 2f
  inv SetTextColor,r12,0x8A827C # a heading
@@ -874,31 +1349,77 @@ PROC tp_paint,112          # rcx = dc
  sub [rbp+_rc+8],eax
  inv fill,r12,_rc,0x3A3430
  jmp .Ltp_done
-10: lea eax,[rbx-600]      # a font, in its own face
- cmp eax,NFONT-1
+10: lea eax,[rbx-590]      # the arrows beside the font list
+ cmp eax,1
+ ja 103f
+ mov r8d,0xD8D2CD          # nothing more that way
+ test eax,eax
+ jnz 1001f
+ cmp dword ptr [rip+tp_fs],0
+ jle 1002f
+ mov r8d,0x6A625C
+ jmp 1002f
+1001: mov ecx,[rip+fl_tot]
+ sub ecx,FL_VIS
+ cmp [rip+tp_fs],ecx
+ jge 1002f
+ mov r8d,0x6A625C
+1002: inv SetTextColor,r12,r8
+ mov eax,0xE70E            # up
+ cmp ebx,590
+ je 1003f
+ mov eax,0xE70D            # down
+1003: mov [rbp+_ch],ax
+ inv SelectObject,r12,[rip+font_sm_ico]
+ inv DrawTextW,r12,_ch,1,_rc,0x25
+ inv SelectObject,r12,[rip+font_ui]
+ jmp .Ltp_done
+103: lea eax,[rbx-600]     # a row of the font list, in its own face
+ cmp eax,FL_VIS-1
  ja 11f
- mov edi,eax
- xor esi,esi
- cmp edi,[rip+tx_font]
- sete sil
- call .Ltp_chip
- SCALE r13d,14
+ add eax,[rip+tp_fs]
+ cmp eax,[rip+fl_tot]
+ jae .Ltp_done
+ lea rcx,[rip+fl_list]
+ mov edi,[rcx+rax*4]
+ inv fl_issel,rdi
+ mov esi,eax
+ test esi,esi
+ jz 1031f
+ inv fill,r12,_rc,0xFBEBDD
+1031: cmp edi,NFONT         # a line over the first installed one
+ jne 1032f
+ cmp ebx,600
+ je 1032f
+ movups xmm0,[rbp+_rc]
+ movups [rbp+_r2],xmm0
+ mov eax,[rbp+_rc+4]
+ inc eax
+ mov [rbp+_r2+12],eax
+ inv fill,r12,_r2,0xE0DCD8
+1032: SCALE eax,10
+ add [rbp+_rc],eax
+ SCALE r13d,15
  mov eax,edi
- call tx_face
+ call fl_face
  inv mkfont,rax,r13,400
  mov [rbp+_f],rax
  inv SelectObject,r12,rax
  mov r8d,0x3A3430
- bt [rip+tp_avail],edi
- jc 101f
- mov r8d,0xC0BAB5          # not on this computer
-101: test esi,esi
- jz 102f
+ test esi,esi
+ jz 1033f
  mov r8d,ACCENT
-102: inv SetTextColor,r12,r8
- mov rcx,[r15+24]
+1033: inv SetTextColor,r12,r8
+ cmp edi,NFONT             # the name: in Korean for those offered first
+ jae 1034f
+ imul eax,edi,24
+ lea rcx,[rip+font_face]
+ mov rcx,[rcx+rax+8]
  call u8w
- inv DrawTextW,r12,rax,~0,_rc,0x25
+ jmp 1035f
+1034: mov eax,edi
+ call fl_face
+1035: inv DrawTextW,r12,rax,~0,_rc,0x8024
  inv SelectObject,r12,[rip+font_ui]
  inv DeleteObject,[rbp+_f]
  jmp .Ltp_done
@@ -925,6 +1446,43 @@ PROC tp_paint,112          # rcx = dc
  mov rcx,[r15+24]
  call u8w
  inv DrawTextW,r12,rax,~0,_rc,0x25
+ jmp .Ltp_done
+.Ltp_lbox:                 # the font list's frame
+ inv fill,r12,_rc,0xDDD9D6
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ inv fill,r12,_rc,0xFFFFFF
+ jmp .Ltp_done
+.Ltp_track:                # where the rows shown are in the list
+ cmp dword ptr [rip+fl_tot],FL_VIS
+ jle .Ltp_done
+ SCALE r9d,14
+ mov ecx,[rbp+_rc+12]
+ sub ecx,[rbp+_rc+4]
+ mov eax,ecx
+ imul eax,eax,FL_VIS
+ cdq
+ idiv dword ptr [rip+fl_tot]
+ cmp eax,r9d
+ cmovl eax,r9d
+ mov r9d,eax
+ sub ecx,eax
+ mov eax,ecx
+ imul eax,dword ptr [rip+tp_fs]
+ mov ecx,[rip+fl_tot]
+ sub ecx,FL_VIS
+ cdq
+ idiv ecx
+ add eax,[rbp+_rc+4]
+ mov [rbp+_rc+4],eax
+ add eax,r9d
+ mov [rbp+_rc+12],eax
+ SCALE eax,6
+ add [rbp+_rc],eax
+ sub [rbp+_rc+8],eax
+ inv fill,r12,_rc,0xC8C0B8
 .Ltp_done:
  add rsp,48
  pop rbx
