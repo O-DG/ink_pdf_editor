@@ -685,7 +685,9 @@ PROC merge_command         # eax = command id - 60
  jnz 2f
  cmp dword ptr [rip+mg_on],0
  jne 9f
- xor dword ptr [rip+pan_on],1 # 60: panel on / off
+ xor dword ptr [rip+pan_on],1 # 60: panel on / off, remembered
+ STR rdx,"PanelOn"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+pan_on]"
  inv EnterCriticalSection,+g_lock
  call set_view
  inv LeaveCriticalSection,+g_lock

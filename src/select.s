@@ -1524,7 +1524,10 @@ PROC ctx_menu,96
  jz 9f
  mov rbx,rax
  MITEM 1,"열기(&O)...\tCtrl+O"
- MSEP
+ cmp dword ptr [rip+rc_n],0
+ je 12f
+ MITEM 76,"최근 파일 목록 비우기(&R)"
+12: MSEP
  call pn_menu
  jmp 6f
 11: inv edit_end,1
@@ -1647,6 +1650,10 @@ PROC ctx_menu,96
  MITEM 30,"축소\tCtrl+-"
  MITEM 32,"창에 맞춤\tCtrl+0"
  MITEM 35,"전체보기\tG"
+ MITEM 73,"찾기(&F)...\tCtrl+F"
+ mov esi,[rip+pan_on]      # checked while it shows
+ shl esi,3                 # MF_CHECKED
+ MITEM 60,"페이지 목록 패널(&P)\tF4",rsi
  MSEP
  call pn_menu
  MSEP

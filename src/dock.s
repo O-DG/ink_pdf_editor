@@ -81,6 +81,59 @@ PROC dock_show             # the box where dk_zone says
  inv ShowWindow,rcx,0
 9: LEAVE_
 
+# dock_under: ecx, edx = screen point -> rax = the window there, deepest child, leaving out this
+#  window when it is a window of its own (it may be following the pointer) and the box
+PROC dock_under,48
+ LOC _pt,0
+ LOC _r,8
+ LOC _c,24
+ mov [rbp+_pt],ecx
+ mov [rbp+_pt+4],edx
+ inv GetTopWindow,0
+ mov rbx,rax
+2: test rbx,rbx
+ jz 9f
+ cmp rbx,[rip+dk_wnd]
+ je 3f
+ cmp rbx,[rip+hwnd]
+ jne 21f
+ cmp dword ptr [rip+tab_n],2 # itself only while it follows the pointer
+ jb 3f
+21: inv IsWindowVisible,rbx
+ test eax,eax
+ jz 3f
+ mov dword ptr [rbp+_c],0  # hidden by the system (an app that is not shown)
+ inv DwmGetWindowAttribute,rbx,14,_c,4
+ cmp dword ptr [rbp+_c],0
+ jne 3f
+ inv GetWindowRect,rbx,_r
+ mov eax,[rbp+_pt]
+ cmp eax,[rbp+_r]
+ jl 3f
+ cmp eax,[rbp+_r+8]
+ jge 3f
+ mov eax,[rbp+_pt+4]
+ cmp eax,[rbp+_r+4]
+ jl 3f
+ cmp eax,[rbp+_r+12]
+ jl 5f
+3: inv GetWindow,rbx,2     # GW_HWNDNEXT
+ mov rbx,rax
+ jmp 2b
+5: mov esi,8               # down to the deepest child there
+6: mov rax,[rbp+_pt]
+ mov [rbp+_c],rax
+ inv ScreenToClient,rbx,_c
+ inv ChildWindowFromPointEx,rbx,[rbp+_c],5 # SKIPINVISIBLE SKIPTRANSPARENT
+ test rax,rax
+ jz 9f
+ cmp rax,rbx
+ je 9f
+ mov rbx,rax
+ dec esi
+ jnz 6b
+9: mov rax,rbx
+ LEAVE_
 # dk_ask: rcx = window, edx = what, r8 = lParam -> rax = its answer to 0x801E (0 when it hangs)
 PROC dk_ask,16
  LOC _r,0
@@ -103,13 +156,9 @@ PROC dock_eval,64
  LOC _cr,40
  mov [rbp+_pt],ecx
  mov [rbp+_pt+4],edx
- inv WindowFromPoint,[rbp+_pt]
+ inv dock_under,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]"
  mov rbx,rax
- cmp rbx,[rip+dk_wnd]      # the box itself: as before
- jne 1f
- mov eax,[rip+dk_zone]
- LEAVE_
-1: inv GetDesktopWindow
+ inv GetDesktopWindow
  mov r12,rax
  mov esi,8
 2: test rbx,rbx            # the nearest viewer: a pane or a window
@@ -233,7 +282,11 @@ PROC dock_eval,64
 46:
 5: cmp rbx,[rip+hwnd]      # over itself
  jne 6f
- cmp edi,DK_CENTER
+ cmp dword ptr [rip+tab_n],2 # a window with its one tab: it goes where that is let go
+ jae 51f
+ cmp qword ptr [rip+pn_host],0
+ je 80f
+51: cmp edi,DK_CENTER
  je 86f
  cmp dword ptr [rip+tab_n],2
  jb 86f

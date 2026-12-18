@@ -2,10 +2,44 @@
 state through the symbols in build/inkpdf.map. Needs Pillow.
 
 usage: python tests/uitest.py
+It runs on a desktop of its own, out of sight, so the screen, keyboard and mouse stay free
+(set INKPDF_SHOW=1 to watch it on the screen instead).
 """
 import re,shutil,struct,tempfile,glob
 import ctypes as C,subprocess,time,sys,os
 from ctypes import wintypes as W
+def _hidden():                    # start again on a hidden desktop and wait for that run
+    if os.environ.get('INKPDF_SHOW') or os.environ.get('INKPDF_DESK'): return
+    u,k=C.windll.user32,C.windll.kernel32;u.CreateDesktopW.restype=C.c_void_p
+    d=u.CreateDesktopW('InkPdfTest',None,None,0,0x10000000,None)
+    if not d: return
+    class SI(C.Structure): _fields_=[('cb',W.DWORD),('r',W.LPWSTR),('desk',W.LPWSTR),('t',W.LPWSTR)]+[(n,W.DWORD) for n in('x','y','w','h','cx','cy','fa','fl')]+[('sw',W.WORD),('r2',W.WORD),('r3',C.c_void_p),('i',W.HANDLE),('o',W.HANDLE),('e',W.HANDLE)]
+    class PI(C.Structure): _fields_=[('hp',W.HANDLE),('ht',W.HANDLE),('pid',W.DWORD),('tid',W.DWORD)]
+    si=SI();si.cb=C.sizeof(SI);si.desk='InkPdfTest';si.fl=0x100   # STARTF_USESTDHANDLES
+    k.GetStdHandle.restype=W.HANDLE;si.i,si.o,si.e=(k.GetStdHandle(n) for n in(-10,-11,-12))
+    for h in(si.i,si.o,si.e):
+        if h: k.SetHandleInformation(h,1,1)
+    os.environ['INKPDF_DESK']='1';sys.stdout.flush()
+    cmd=subprocess.list2cmdline([sys.executable]+[os.path.abspath(sys.argv[0])]+sys.argv[1:]);pi=PI()
+    if not k.CreateProcessW(None,C.create_unicode_buffer(cmd),None,None,True,0,None,None,C.byref(si),C.byref(pi)): return
+    k.WaitForSingleObject(pi.hp,0xFFFFFFFF);rc=W.DWORD();k.GetExitCodeProcess(pi.hp,C.byref(rc));u.CloseDesktop(C.c_void_p(d));os._exit(rc.value)
+_hidden()
+import winreg,atexit              # every test start shows the page panel; the user's panel choice and
+_pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
+_pv={}
+for _n in ('PanelOn','Recent'):
+    try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
+    except OSError: _pv[_n]=None
+def _panel_back():
+    for n,v in _pv.items():
+        if v: winreg.SetValueEx(_pk,n,0,v[1],v[0])
+        else:
+            try: winreg.DeleteValue(_pk,n)
+            except OSError: pass
+atexit.register(_panel_back)
+def _panel_shown():
+    try: winreg.DeleteValue(_pk,'PanelOn')
+    except OSError: pass
 from PIL import Image
 u=C.windll.user32;g=C.windll.gdi32;u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 for f in('GetDC','FindWindowExW','GetWindow','GetDlgItem','SendMessageW'): getattr(u,f).restype=C.c_void_p
@@ -15,7 +49,8 @@ OUT=os.environ.get('INKPDF_OUT') or os.path.join(ROOT,'build')   # folder given 
 EXE=os.path.join(OUT,'inkpdf.exe')
 os.environ['INKPDF_NO_HANDOFF']='1'   # each test start gets a window of its own
 class App:
-    def __init__(s,pdf=None):
+    def __init__(s,pdf=None,panel=True):   # panel=False: the page panel as it was left
+        if panel: _panel_shown()
         s.p=subprocess.Popen([EXE]+([pdf] if pdf else [])); s.h=None
         for _ in range(60):
             time.sleep(.1)
@@ -473,14 +508,16 @@ def away(h):                      # a window on the half of the screen the real 
     x=20 if c.x>sw//2 else sw//2+20;u.SetWindowPos(h,0,x,20,sw//2-40,sh-120,0x14);time.sleep(.6)  # send a move from there
 def drag_tab(x,i,sx,sy,look=None,want=lambda g:True):  # tab i of x held, carried to screen point sx, sy, let go
     s=x.dpi/96;n=peek(x,'tab_n');w=min(int((peek(x,'clientw')-44*s)/n),int(220*s));tx=int(6*s)+i*w+w//3;ty=(peek(x,'tbh')+peek(x,'barh'))//2
-    p=W.POINT(sx,sy);u.ScreenToClient(x.h,C.byref(p))
-    x.post(0x201,1,x.xy(tx,ty),.1);x.post(0x200,1,x.xy(tx+10,ty+70),.1);x.post(0x200,1,x.xy((tx+p.x)//2,(ty+p.y)//2),.1)
+    def at(X,Y):                  # a screen point in client terms now (a window with one tab follows the pointer)
+        p=W.POINT(X,Y);u.ScreenToClient(x.h,C.byref(p));return x.xy(p.x,p.y)
+    o=W.POINT(tx,ty);u.ClientToScreen(x.h,C.byref(o))
+    x.post(0x201,1,x.xy(tx,ty),.1);x.post(0x200,1,at(o.x+10,o.y+70),.1);x.post(0x200,1,at((o.x+sx)//2,(o.y+sy)//2),.1)
     got=None
     for _ in range(20):           # the real pointer moves too while the tab is held: say where again until it shows
-        x.post(0x200,1,x.xy(p.x,p.y),.15)
+        x.post(0x200,1,at(sx,sy),.15)
         got=look() if look else None
         if not look or want(got): break
-    x.post(0x202,0,x.xy(p.x,p.y),1.5);return got
+    x.post(0x202,0,at(sx,sy),1.5);return got
 def test_dock():
     print('--- docking tabs');a=App(P('a.pdf'));hand(a,P('ax.pdf'));hand(a,P('many.pdf'));xs=[]
     top=lambda hs:[u.SetWindowPos(h,W.HWND(-1),0,0,0,0,0x13) for h in hs]
@@ -522,6 +559,109 @@ def test_dock():
     finally:
         for x in xs: x.kill()
         a.kill()
+
+def test_detach():
+    print('--- tabs let go outside the window');a=App(P('a.pdf'));hand(a,P('ax.pdf'));xs=[]
+    inside=lambda h,x,y:(lambda r:(u.GetWindowRect(h,C.byref(r)),r.left<x<r.right and r.top<y<r.bottom)[1])(W.RECT())
+    try:
+        away(a.h);r=W.RECT();u.GetWindowRect(a.h,C.byref(r));H=r.bottom-r.top;u.SetWindowPos(a.h,0,r.left,r.top,r.right-r.left,H//2,0x14);time.sleep(.6)
+        gx,gy=(r.left+r.right)//2,r.top+H*3//4   # below the window, on the side the real pointer is not
+        old={h.value for h in viewers()};drag_tab(a,1,gx,gy);d=wait_new(old)
+        ok(d and peek(a,'tab_n')==1 and inside(d.h,gx,gy),'a tab let go on nothing: a window of its own there')
+        if d: xs.append(d);u.ShowWindow(d.h,6)    # out of the way
+        a.cmd(58);b=wait_kid(a,set())
+        ok(b and peek(b,'tab_n')==1,'(split: a pane with one tab)')
+        if b:
+            xs.append(b);drag_tab(b,0,gx,gy);time.sleep(1)
+            ok(not u.GetParent(b.h) and peek(a,'pn_n')==1 and inside(b.h,gx,gy+40),"a pane's only tab let go outside: the pane becomes a window there")
+            sc=b.dpi/96;tw=min(int((peek(b,'clientw')-44*sc)),int(220*sc));tp=W.POINT(int(6*sc)+tw//3,(peek(b,'tbh')+peek(b,'barh'))//2)
+            drag_tab(b,0,gx-60,gy+90);time.sleep(.8);u.ClientToScreen(b.h,C.byref(tp))
+            ok(abs(tp.x-(gx-60))<2 and abs(tp.y-(gy+90))<2 and not u.GetParent(b.h),'its one tab dragged again: the window follows the pointer (%d,%d)'%(tp.x-gx+60,tp.y-gy-90))
+        u.PostMessageW(a.h,0x10,0,0);[u.PostMessageW(x.h,0x10,0,0) for x in xs];ok(gone(a) and all(gone(x) for x in xs),'all closed')
+    finally:
+        for x in xs: x.kill()
+        a.kill()
+def test_tabsel():
+    print('--- choosing and closing tabs');a=App(P('a.pdf'));hand(a,P('ax.pdf'));hand(a,P('many.pdf'));xs=[]
+    def click(x,i,mk):
+        s=x.dpi/96;n=peek(x,'tab_n');w=min(int((peek(x,'clientw')-44*s)/n),int(220*s));X,Y=int(6*s)+i*w+w//3,(peek(x,'tbh')+peek(x,'barh'))//2
+        x.post(0x201,1|mk,x.xy(X,Y),.1);x.post(0x202,mk,x.xy(X,Y),.4)
+    try:
+        click(a,0,4);ok(peek(a,'tab_sel')==7 and peek(a,'tab_cur')==2,'Shift+click: the tabs from the open one to it are chosen')
+        click(a,1,8);ok(peek(a,'tab_sel')==5 and peek(a,'tab_cur')==2,'Ctrl+click: one out again')
+        a.cmd(36);time.sleep(.5);ok(peek(a,'tab_n')==1 and peek(a,'doclen','<Q')==os.path.getsize(P('ax.pdf')),'Ctrl+W: the chosen tabs close together')
+        hand(a,P('a.pdf'));hand(a,P('many.pdf'));click(a,1,0);a.cmd(72);time.sleep(.5)
+        ok(peek(a,'tab_n')==1 and peek(a,'doclen','<Q')==os.path.getsize(P('a.pdf')),'close the other tabs: only the open one stays')
+        hand(a,P('many.pdf'));a.cmd(58);b=wait_kid(a,set());ok(b and peek(a,'pn_n')==2,'(split)')
+        if b:
+            xs.append(b);b.cmd(36);ok(gone(b) and peek(a,'pn_n')==1,"the pane's last tab closed: the pane goes, the split with it")
+        hand(a,P('many.pdf'));a.cmd(58);c=wait_kid(a,set());ok(c and peek(a,'pn_n')==2 and peek(a,'tab_n')==1 and peek(c,'npages')==40,'(split again)')
+        if c:
+            xs.append(c);a.cmd(36);time.sleep(1.5)
+            ok(gone(c) and peek(a,'pn_n')==1 and peek(a,'tab_n')==1 and peek(a,'npages')==40,"the first pane's last tab closed: the other pane's tabs come here and the split goes")
+        u.PostMessageW(a.h,0x10,0,0);ok(gone(a),'closed')
+    finally:
+        for x in xs: x.kill()
+        a.kill()
+def test_find():
+    print('--- find');a=App(P('many.pdf'))
+    try:
+        a.cmd(73,.8);e=peek(a,'fd_edit','<Q');ok(e!=0 and u.IsWindowVisible(W.HWND(e)),'Ctrl+F: the find box')
+        say=lambda t:(u.SendMessageW(W.HWND(e),0xC,0,C.c_wchar_p(t)),time.sleep(1.2))
+        say('page 12');ok(peek(a,'fd_state')==1 and peek(a,'fd_page')==11 and peek(a,'curpage')==11 and peek(a,'fd_n')>=1,'typing finds it and shows its page (%d)'%peek(a,'fd_page'))
+        im=a.shot();import numpy as np;A=np.array(im)[:,:,:3];ok(((A[:,:,0]==0xFF)&(A[:,:,1]==0x8C)&(A[:,:,2]==0x0A)).sum()>20,'framed in orange')
+        say('PAGE1');ok(peek(a,'fd_page')==11,'small and capital letters alike, blanks left out: still there')
+        u.PostMessageW(W.HWND(e),0x100,13,0);time.sleep(1);ok(peek(a,'fd_page')==12 and peek(a,'curpage')==12,'Enter: the next one')
+        a.cmd(75,1);ok(peek(a,'fd_page')==11,'Shift+F3: the one before')
+        a.cmd(75,1);ok(peek(a,'fd_page')==10,'and the one before that (Page 11)')
+        say('zzz');ok(peek(a,'fd_state')==2,'nothing there: said so')
+        u.PostMessageW(W.HWND(e),0x100,27,0);time.sleep(.6);ok(peek(a,'fd_edit','<Q')==0 and peek(a,'fd_state')==0,'Esc closes it')
+    finally:
+        a.kill()
+def test_recent():
+    print('--- files opened last');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
+    try: old=winreg.QueryValueEx(key,'Recent')
+    except OSError: old=None
+    def lst():
+        try: v=winreg.QueryValueEx(key,'Recent')[0]
+        except OSError: return []
+        return [x for x in v.decode('utf-16-le').split('\0') if x]
+    xs=[]
+    try:
+        try: winreg.DeleteValue(key,'Recent')
+        except OSError: pass
+        a=App(P('a.pdf'));xs.append(a);a.kill();b=App(P('ax.pdf'));xs.append(b);b.kill()
+        L=lst();ok([os.path.basename(x) for x in L]==['ax.pdf','a.pdf'],'opened files are kept, the last first: %r'%[os.path.basename(x) for x in L])
+        e=App();xs.append(e);time.sleep(.5);s=e.dpi/96;cw=peek(e,'clientw');W_=min(int(560*s),cw-int(40*s));x0=(cw-W_)//2;y0=peek(e,'barh')+int(96*s);rh=int(50*s)
+        ok(peek(e,'rc_n')==2,'the empty window lists them')
+        import numpy as np;A=np.array(e.shot())[:,:,:3];ok(((A[:,:,0]==0xF2)&(A[:,:,1]==0xF4)&(A[:,:,2]==0xF6)).sum()>2*W_*rh//3,'drawn as rows')
+        e.post(0x201,1,e.xy(x0+60,y0+rh+20),.1);e.post(0x202,0,e.xy(x0+60,y0+rh+20),1.5)
+        ok(peek(e,'npages')==3 and peek(e,'doclen','<Q')==os.path.getsize(P('a.pdf')),'a click opens it')
+        ok([os.path.basename(x) for x in lst()]==['a.pdf','ax.pdf'],'and it moves to the top')
+        e.kill();f=App();xs.append(f);time.sleep(.5)
+        f.post(0x201,1,f.xy(x0+W_-18,y0+20),.1);f.post(0x202,0,f.xy(x0+W_-18,y0+20),.8)
+        ok(peek(f,'rc_n')==1 and [os.path.basename(x) for x in lst()]==['ax.pdf'] and peek(f,'npages')==0,'its x takes a row off the list')
+    finally:
+        for x in xs: x.kill()
+        if old: winreg.SetValueEx(key,'Recent',0,old[1],old[0])
+        else:
+            try: winreg.DeleteValue(key,'Recent')
+            except OSError: pass
+def test_panelpref():
+    print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
+    try: old=winreg.QueryValueEx(key,'PanelOn')
+    except OSError: old=None
+    a=App(P('a.pdf'))
+    try:
+        v0=peek(a,'viewx');a.cmd(60);ok(peek(a,'viewx')==0 and v0>0 and winreg.QueryValueEx(key,'PanelOn')[0]==0,'F4: the panel hides, and that is kept')
+        a.kill();a=App(P('a.pdf'),panel=False);ok(peek(a,'viewx')==0,'the next start: still hidden')
+        x,y=a.dx+300,300;a.post(0x205,0,a.xy(x,y),.8);a.post(0x100,ord('P'),0,1);ok(peek(a,'viewx')>0 and winreg.QueryValueEx(key,'PanelOn')[0]==1,'right-click menu, P: shown again')
+    finally:
+        a.kill()
+        if old: winreg.SetValueEx(key,'PanelOn',0,old[1],old[0])
+        else:
+            try: winreg.DeleteValue(key,'PanelOn')
+            except OSError: pass
 
 def obrec(a,i):                    # an object found on a page: stream, kind, user box
     b=C.create_string_buffer(80);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['ob_list']+80*i),b,80,None)
@@ -657,16 +797,18 @@ def test_stamp():
         for n,(v,t) in regs.items(): winreg.SetValueEx(key,n,0,t,v)
 
 import winreg                     # drawing keeps the colours in HKCU: put them back afterwards
-_ck=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF');_cn=('PenColors','HiColors','RecentColors','CustomColors');_cv={}
+_ck=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF');_cn=('PenColors','HiColors','RecentColors','CustomColors','PanelOn');_cv={}
 for n in _cn:
-    try: _cv[n]=winreg.QueryValueEx(_ck,n)[0]
+    try: _cv[n]=winreg.QueryValueEx(_ck,n)
     except OSError: pass
+try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
+except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)
         except OSError: pass
-    for n,v in _cv.items(): winreg.SetValueEx(_ck,n,0,winreg.REG_BINARY,v)
+    for n,(v,t) in _cv.items(): winreg.SetValueEx(_ck,n,0,t,v)
 shutil.rmtree(tmp,ignore_errors=True)
 print('FAILED: %d'%fails if fails else 'all passed');sys.exit(bool(fails))

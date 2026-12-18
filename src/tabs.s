@@ -46,6 +46,8 @@ tab_pt: .long 0,0          # the pointer while a tab is held
  .globl tab_min
 tab_min: .long 2           # tabs needed for the strip: 1 in panes and in windows split off
 tab_solo: .long 0          # this window was split off from another
+ .globl tab_sel
+tab_sel: .long 0           # tabs chosen with Shift / Ctrl besides the open one (bit per tab)
  .globl win_on
 win_on: .long 0            # started for a tab moved out: place, document
 win_rc: .long 0,0,0,0
@@ -245,6 +247,7 @@ PROC tab_close
  mov ebx,ecx
  cmp ebx,[rip+tab_n]
  jae 8f
+ mov dword ptr [rip+tab_sel],0 # the places change
  cmp dword ptr [rip+mg_on],0
  jne 8f
  mov r14d,[rip+tab_cur]    # afterwards: back to the tab that was open
@@ -269,8 +272,43 @@ PROC tab_close
  call set_title
  call view_changed
  call redraw
+ call tab_dissolve
  mov eax,1
  LEAVE_
+# tab_dissolve: the last tab of a split is closed: the split goes. A pane closes; the first pane
+#  takes the next pane's tabs (that pane closes)
+PROC tab_dissolve
+ cmp qword ptr [rip+pn_host],0
+ je 2f
+ inv DestroyWindow,[rip+hwnd]
+ LEAVE_
+2: cmp dword ptr [rip+pn_n],1
+ jbe 9f
+ mov rbx,[rip+pn_hw+8]
+ inv PostMessageW,rbx,0x111,67,0
+9: LEAVE_
+# tab_close_set: ecx = tabs (bit per tab): closed from the right, so the others keep their places.
+#  Stops when a question is answered with Cancel
+PROC tab_close_set
+ mov r12d,ecx
+ mov r13d,TABMAX
+2: dec r13d
+ js 9f
+ bt r12d,r13d
+ jnc 2b
+ cmp r13d,[rip+tab_n]
+ jae 2b
+ inv tab_close,r13
+ test eax,eax
+ jnz 2b
+9: LEAVE_
+# tab_chosen: -> eax = the chosen tabs with the open one, ecx = how many
+tab_chosen:
+ mov eax,[rip+tab_sel]
+ mov ecx,[rip+tab_cur]
+ bts eax,ecx
+ popcnt ecx,eax
+ ret
 3: mov r12,[rip+docbuf]   # released once the next document no longer reads it
  mov eax,[rip+tab_cur]
  lea rdi,[rip+tabs]
@@ -420,9 +458,10 @@ PROC tab_hit
  mov eax,-2
 9: xor edx,edx
  LEAVE_
-PROC tab_down              # ecx, edx = pointer pressed in the strip
+PROC tab_down              # ecx, edx = pointer pressed in the strip, r8d = MK_ flags
  mov r12d,ecx
  mov r13d,edx
+ mov r14d,r8d
  inv tab_hit,rcx,rdx
  cmp eax,-1
  jne 2f
@@ -434,7 +473,32 @@ PROC tab_down              # ecx, edx = pointer pressed in the strip
  jz 3f
  inv tab_close,rax
  LEAVE_
-3: inv tab_switch,rax
+3: mov ebx,eax
+ test r14d,4               # Shift: the tabs from the open one to this one
+ jz 31f
+ mov ecx,[rip+tab_cur]
+ mov edx,ebx
+ cmp ecx,edx
+ jbe 32f
+ xchg ecx,edx
+32: xor eax,eax
+33: bts eax,ecx
+ inc ecx
+ cmp ecx,edx
+ jbe 33b
+ mov [rip+tab_sel],eax
+ call redraw
+ LEAVE_
+31: test r14d,8           # Ctrl: this one in or out
+ jz 34f
+ cmp ebx,[rip+tab_cur]
+ je 9f
+ btc dword ptr [rip+tab_sel],ebx
+ call redraw
+ LEAVE_
+34: mov dword ptr [rip+tab_sel],0
+ call redraw
+ inv tab_switch,rbx
  cmp dword ptr [rip+mg_on],0
  jne 9f
  mov [rip+tab_x0],r12d     # held: it may be dragged
@@ -485,7 +549,10 @@ PROC tab_draw,64           # rcx = dc
  mov eax,[rip+barh]
  mov [rbp+_rc+12],eax
  mov r14d,0xF4F2F0         # the open one is white and joins the page area
- cmp r13d,[rip+tab_cur]
+ bt dword ptr [rip+tab_sel],r13d # chosen with Shift / Ctrl: light blue
+ jnc 21f
+ mov r14d,0xF7E3CC
+21: cmp r13d,[rip+tab_cur]
  jne 3f
  mov r14d,0xFFFFFF
  cmp dword ptr [rip+tab_out],0 # pulled away: it is leaving
@@ -678,6 +745,7 @@ PROC tab_adopt
 
 # ---- dragging tabs, other windows -------------------------------------------------------------
 PROC tab_move              # ecx = new place of the open tab
+ mov dword ptr [rip+tab_sel],0
  mov eax,[rip+tab_cur]
  cmp ecx,eax
  je 9f
@@ -699,7 +767,8 @@ PROC tab_move              # ecx = new place of the open tab
  mov [rip+tab_cur],ecx
  call redraw
 9: LEAVE_
-PROC tab_dmove             # ecx, edx = pointer while a tab is held
+PROC tab_dmove,16          # ecx, edx = pointer while a tab is held
+ LOC _r,0
  mov r12d,ecx
  mov r13d,edx
  cmp dword ptr [rip+tab_moved],0
@@ -722,7 +791,33 @@ PROC tab_dmove             # ecx, edx = pointer while a tab is held
  mov dword ptr [rip+tab_moved],1
 2: mov [rip+tab_pt],r12d
  mov [rip+tab_pt+4],r13d
- SCALE esi,48            # away from the strip?
+ cmp dword ptr [rip+tab_n],2 # a window with its one tab: it follows the pointer
+ jae 21f
+ cmp qword ptr [rip+pn_host],0
+ jne 21f
+ inv ClientToScreen,[rip+hwnd],+tab_pt
+ inv IsZoomed,[rip+hwnd]
+ test eax,eax
+ jz 22f
+ inv ShowWindow,[rip+hwnd],9 # from a full screen window: its normal size first
+22: inv GetWindowRect,[rip+hwnd],_r
+ mov esi,r12d
+ sub esi,[rip+tab_x0]
+ mov edi,r13d
+ sub edi,[rip+tab_y0]
+ mov eax,esi
+ or eax,edi
+ jz 23f
+ add esi,[rbp+_r]
+ add edi,[rbp+_r+4]
+ inv SetWindowPos,[rip+hwnd],0,rsi,rdi,0,0,0x15 # NOSIZE NOZORDER NOACTIVATE
+23: mov dword ptr [rip+tab_out],1
+ inv dock_eval,"dword ptr [rip+tab_pt]","dword ptr [rip+tab_pt+4]"
+ call dock_show
+ inv LoadCursorW,0,32512
+ inv SetCursor,rax
+ LEAVE_
+21: SCALE esi,48            # away from the strip?
  xor edi,edi
  mov eax,[rip+tbh]
  sub eax,esi
@@ -755,9 +850,6 @@ PROC tab_dmove             # ecx, edx = pointer while a tab is held
  cmp dword ptr [rip+dk_zone],DK_NONE
  jne 6f
  mov edx,32646             # a window of its own when let go here
- cmp dword ptr [rip+tab_n],2
- jae 6f
- mov edx,32648             # the last tab, nowhere: nothing
  jmp 6f
 51: call dock_hide
  mov edx,32512
@@ -795,9 +887,15 @@ PROC tab_dup,24            # ecx, edx = where a held tab was let go
  je 8f
  cmp eax,DK_NONE
  jne 3f
- cmp dword ptr [rip+tab_n],2 # nowhere: a window of its own (not for the last tab)
- jb 8f
+ cmp dword ptr [rip+tab_n],2 # nowhere: a window of its own
+ jb 2f
  inv tab_newwin,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]"
+ jmp 8f
+2: cmp qword ptr [rip+pn_host],0 # the last tab: a pane floats there (a window is already there)
+ je 8f
+ call pn_float
+ call tab_layout
+ inv tab_place,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]"
  jmp 8f
 3: cmp eax,DK_CENTER
  jne 5f
@@ -981,16 +1079,47 @@ PROC tab_spawn,48
 8: xor eax,eax
  LEAVE_
 # tab_newwin: ecx, edx = screen point: the open tab in a window of its own, its tab there
+# tab_place: ecx, edx = screen point: this window goes there, the tab under the pointer as it was held
+PROC tab_place,48
+ LOC _w,0
+ mov r12d,ecx
+ mov r13d,edx
+ inv GetAncestor,[rip+hwnd],2
+ mov rbx,rax
+ inv IsZoomed,rbx
+ test eax,eax
+ jz 2f
+ inv ShowWindow,rbx,9      # SW_RESTORE
+2: inv GetWindowRect,rbx,_w # where the strip is, from the window's corner
+ mov dword ptr [rbp+_w+16],0
+ mov dword ptr [rbp+_w+20],0
+ inv ClientToScreen,rbx,_w+16
+ mov eax,[rbp+_w+16]
+ sub eax,[rbp+_w]
+ sub r12d,eax
+ mov eax,[rbp+_w+20]
+ sub eax,[rbp+_w+4]
+ sub r13d,eax
+ SCALE eax,120
+ sub r12d,eax
+ SCALE eax,12
+ sub r13d,eax
+ sub r13d,[rip+tbh]
+ inv SetWindowPos,rbx,0,r12,r13,0,0,0x15 # NOSIZE NOZORDER NOACTIVATE
+ inv SetForegroundWindow,rbx
+ LEAVE_
 PROC tab_newwin,32
  LOC _w,0
  mov r12d,ecx
  mov r13d,edx
- inv GetWindowRect,[rip+hwnd],_w
+ inv GetAncestor,[rip+hwnd],2 # the whole window, also from a pane
+ mov rbx,rax
+ inv GetWindowRect,rbx,_w
  mov r14d,[rbp+_w+8]
  sub r14d,[rbp+_w]
  mov r15d,[rbp+_w+12]
  sub r15d,[rbp+_w+4]
- inv IsZoomed,[rip+hwnd]
+ inv IsZoomed,rbx
  test eax,eax
  jz 2f
  imul r14d,r14d,3          # from a full screen window: a smaller one
@@ -1093,7 +1222,17 @@ PROC tab_menu,24
  inv tab_hit,rcx,rdx
  test eax,eax
  js 9f
- inv tab_switch,rax
+ mov ebx,eax
+ call tab_chosen           # outside the chosen ones: just this one
+ bt eax,ebx
+ jc 2f
+ mov dword ptr [rip+tab_sel],0
+2: btr dword ptr [rip+tab_sel],ebx # it opens, the rest stay chosen
+ mov eax,[rip+tab_cur]
+ cmp eax,ebx
+ je 3f
+ bts dword ptr [rip+tab_sel],eax
+3: inv tab_switch,rbx
  inv CreatePopupMenu
  test rax,rax
  jz 9f
@@ -1104,9 +1243,25 @@ PROC tab_menu,24
  inv AppendMenuW,rbx,0x800,0,0
  call pn_menu
  inv AppendMenuW,rbx,0x800,0,0
- STR rcx,"탭 닫기(&C)\tCtrl+W"
+ call tab_chosen
+ cmp ecx,2
+ jb 4f
+ mov esi,ecx
+ STR rcx,"선택한 탭 %u개 닫기(&C)\tCtrl+W"
+ call u8w
+ inv wsprintfW,+tab_tmp,rax,rsi
+ inv AppendMenuW,rbx,0,36,+tab_tmp
+ jmp 5f
+4: STR rcx,"탭 닫기(&C)\tCtrl+W"
  call u8w
  inv AppendMenuW,rbx,0,36,rax
+5: STR rcx,"다른 탭 모두 닫기(&O)"
+ call u8w
+ mov edx,1                 # MF_GRAYED with one tab
+ cmp dword ptr [rip+tab_n],2
+ jb 6f
+ xor edx,edx
+6: inv AppendMenuW,rbx,rdx,72,rax
  inv ClientToScreen,[rip+hwnd],_pt
  inv TrackPopupMenu,rbx,0x102,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]",0,[rip+hwnd],0
  mov esi,eax

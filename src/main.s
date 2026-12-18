@@ -67,6 +67,9 @@ PROC start,128
  inv QueryPerformanceFrequency,+qfreq
  call render_init
  call color_load
+ STR rdx,"PanelOn"         # the page panel as it was left
+ inv reg_getd,+k_app,rdx,1
+ mov [rip+pan_on],eax
  # window
  STR rcx,"InkPdfViewer"
  call u8w
@@ -765,6 +768,7 @@ PROC open_path,32          # rcx = UTF-16 path
  inv LeaveCriticalSection,+g_lock
  call center_view
  call set_title
+ inv rc_add,+filepath      # on the empty window's list
  mov eax,1
  LEAVE_
 .Lop_bad:
@@ -828,6 +832,7 @@ PROC save_file,16          # rcx = path -> eax = 1 on success
  mov dword ptr [rip+need_as],0
  call set_title
  call redraw
+ inv rc_add,+filepath
  mov eax,1
  LEAVE_
 7: inv CloseHandle,r12
@@ -1586,7 +1591,27 @@ PROC command               # ecx = id
  ja 22f
  inv DestroyWindow,[rip+hwnd]
  jmp 9f
-22: inv tab_close,"dword ptr [rip+tab_cur]"
+22: call tab_chosen         # the chosen tabs, or the open one
+ inv tab_close_set,rax
+ jmp 9f
+2: cmp ebx,76               # the list of files opened last emptied
+ jne 2f
+ call rc_clear
+ jmp 9f
+2: lea eax,[rbx-73]         # find, next, the one before
+ cmp eax,2
+ ja 2f
+ inv fd_command,rbx
+ jmp 9f
+2: cmp ebx,72               # every tab but the open one
+ jne 2f
+ mov eax,1
+ mov ecx,[rip+tab_n]
+ shl rax,cl
+ dec eax
+ mov ecx,[rip+tab_cur]
+ btr eax,ecx
+ inv tab_close_set,rax
  jmp 9f
 2: cmp ebx,37
  jne 2f
@@ -2705,13 +2730,24 @@ PROC on_paint,112
  je 2f
  inv paint_pages,rbx
  inv paint_overlay,rbx
+ inv fd_paint,rbx
  inv paint_panel,rbx
  jmp 3f
-2: inv SelectObject,rbx,[rip+font_big]
+2: inv rc_paint,rbx          # the files opened last
+ mov esi,eax
+ inv SelectObject,rbx,[rip+font_big]
  inv SetTextColor,rbx,0x7A726C
  STR rcx,"PDF 파일을 여기로 끌어다 놓거나 Ctrl+O로 여세요"
  call u8w
- inv DrawTextW,rbx,rax,~0,_rc,0x25
+ mov rdi,rax
+ mov edx,0x25
+ test esi,esi
+ jz 21f
+ SCALE eax,36              # under the list
+ add esi,eax
+ mov [rbp+_rc+4],esi
+ mov edx,0x21
+21: inv DrawTextW,rbx,rdi,~0,_rc,rdx
 3: inv LeaveCriticalSection,+g_lock
  inv draw_bar,rbx
  inv pn_mark,rbx
@@ -2755,6 +2791,7 @@ PROC on_size               # ecx = width, edx = height
  call set_view
  inv LeaveCriticalSection,+g_lock
  call view_changed
+ call fd_place
 9: LEAVE_
 
 # ---- pointer input ----------------------------------------------------------------------------
@@ -2798,15 +2835,17 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  jmp 9f
 25: cmp r13d,[rip+barh]
  jge 3f
- inv tab_down,r12,r13
+ inv tab_down,r12,r13,r14
  jmp 9f
 3: cmp dword ptr [rip+mg_on],0
  je 31f
  inv merge_down,r12,r13
  jmp 9f
 31: cmp dword ptr [rip+npages],0
- je 9f
- cmp r12d,[rip+viewx]
+ jne 311f
+ inv rc_click,r12,r13      # the empty window: a file of the list
+ jmp 9f
+311: cmp r12d,[rip+viewx]
  jge 32f
  inv pan_down,r12,r13,r14
  jmp 9f
@@ -2942,7 +2981,11 @@ PROC on_move,16            # ecx, edx
  je 75f
  inv merge_hover,r12,r13
  LEAVE_
-75: cmp dword ptr [rip+ov_on],0 # overview: the frame follows the pointer
+75: cmp dword ptr [rip+npages],0 # the empty window: its list of files
+ jne 751f
+ inv rc_move,r12,r13
+ LEAVE_
+751: cmp dword ptr [rip+ov_on],0 # overview: the frame follows the pointer
  je 74f
  mov dword ptr [rip+st_in],1
  call track_leave
@@ -3304,12 +3347,25 @@ PROC on_key                # ecx = virtual key
  test ax,ax
  jns 2f
  or esi,0x200
-2: or esi,ebx
+2: test esi,esi           # Shift without Ctrl: Shift+key first, then the key alone
+ jnz 21f
+ inv GetKeyState,16
+ test ax,ax
+ jns 21f
+ mov esi,0x200
+21: or esi,ebx
  lea rdi,[rip+keymap]
 3: movzx eax,word ptr [rdi]
  test eax,eax
- jz 9f
- add rdi,4
+ jnz 31f
+ cmp esi,0x200             # not found with Shift: as before, without
+ jb 9f
+ test esi,0x100
+ jnz 9f
+ and esi,0xFF
+ lea rdi,[rip+keymap]
+ jmp 3b
+31: add rdi,4
  cmp eax,esi
  jne 3b
  inv KillTimer,[rip+hwnd],1
@@ -3416,6 +3472,7 @@ PROC wndproc,0x120
  jmp .Lwp_zero
 .Lwp_leave:
  mov dword ptr [rip+hotbtn],0
+ mov dword ptr [rip+rc_hot],-1
  call tip_reset
  mov dword ptr [rip+st_in],0
  call redraw
@@ -3522,7 +3579,12 @@ PROC wndproc,0x120
 .Lwp_cmd:
  mov eax,edi
  shr eax,16
- jnz .Lwp_zero             # notifications from the EDIT child
+ jz 2f
+ cmp edi,0x3000065         # EN_CHANGE of the find box: look again as the words change
+ jne .Lwp_zero
+ inv fd_find,0
+ jmp .Lwp_zero
+2:
  cmp edi,100
  je .Lwp_zero
  inv bar_cmd,edi
