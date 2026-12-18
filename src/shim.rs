@@ -19,6 +19,7 @@ core::arch::global_asm!(
     include_str!("tabs.s"),
     include_str!("select.s"),
     include_str!("pane.s"),
+    include_str!("dock.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),
     include_str!("icon.s"),

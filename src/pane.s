@@ -392,12 +392,35 @@ PROC pn_add
  jb 2f
  inv PostMessageW,rbx,0x8014,0,0 # no room: a window of its own
  LEAVE_
-2: and r12d,1
+2: mov r13d,r12d           # the place asked for (0: at the end)
+ shr r13d,1
+ and r12d,1
  mov [rip+pn_dir],r12d
- lea rcx,[rip+pn_hw]
- mov [rcx+rax*8],rbx
- mov r13d,eax
- inc dword ptr [rip+pn_n]
+ cmp r13d,1
+ jb 21f
+ cmp r13d,eax
+ jbe 22f
+21: mov r13d,eax
+22: mov ecx,eax            # room there: the ones after it move on
+23: cmp ecx,r13d
+ jbe 24f
+ lea rdx,[rip+pn_hw]
+ mov r8,[rdx+rcx*8-8]
+ mov [rdx+rcx*8],r8
+ lea rdx,[rip+pn_rs]
+ mov r9d,ecx
+ shl r9d,4
+ movups xmm0,[rdx+r9-16]
+ movups [rdx+r9],xmm0
+ dec ecx
+ jmp 23b
+24: lea rcx,[rip+pn_hw]
+ mov [rcx+r13*8],rbx
+ mov ecx,[rip+pn_act]
+ cmp ecx,r13d
+ jb 25f
+ inc dword ptr [rip+pn_act]
+25: inc dword ptr [rip+pn_n]
  xor ecx,ecx               # all the same size
  lea rdx,[rip+pn_sz]
 3: mov dword ptr [rdx+rcx*4],100
@@ -522,6 +545,7 @@ PROC pn_join
  inv SetWindowPos,[rip+hwnd],0,0,0,0,0,0x37 # the frame goes; the host gives the place
  inv on_size,"dword ptr [rip+clientw]","dword ptr [rip+clienth]" # no toolbar here
  inv PostMessageW,r12,0x8013,[rip+hwnd],r13
+ inv SetTimer,0,0,2000,0   # the host may end without a word, taking this window with it: see the loop
  mov eax,1
  LEAVE_
 8: xor eax,eax
@@ -535,6 +559,7 @@ PROC pn_float,32
  inv GetWindowRect,[rip+hwnd],_rc
  mov qword ptr [rip+pn_host],0
  mov dword ptr [rip+pn_isact],0
+ mov dword ptr [rip+tab_solo],1 # its one tab shows, to drag it back
  inv PostMessageW,rbx,0x8015,[rip+hwnd],0
  inv SetParent,[rip+hwnd],0
  inv SetWindowLongPtrW,[rip+hwnd],-16,0x12CF0000 # WS_OVERLAPPEDWINDOW VISIBLE CLIPCHILDREN
@@ -599,41 +624,54 @@ PROC pn_gather
 
 # pn_spawn: ecx = direction: the open tab (or, with one tab, the same file) in a new pane
 PROC pn_spawn
- mov r12d,ecx
+ mov ebx,ecx
+ mov rax,[rip+pn_host]     # the host: this window, or the one this pane is in
+ test rax,rax
+ jnz 2f
+ mov rax,[rip+hwnd]
+2: inv pn_spawn_at,rax,rbx,0
+ LEAVE_
+# pn_spawn_at: rcx = host window, edx = direction | place << 1, r8d = 1 when the last tab may
+#  go too (then this window or pane closes). eax = 1 when the new pane was started
+PROC pn_spawn_at
+ mov r13,rcx
+ mov r12d,edx
+ mov r15d,r8d
  cmp dword ptr [rip+mg_on],0
- jne 9f
- mov r13,[rip+pn_host]     # the host: this window, or the one this pane is in
- mov eax,[rip+pn_n]
- test r13,r13
- jz 2f
+ jne 8f
  inv SendMessageW,r13,0x8017,0,0
- jmp 3f
-2: mov r13,[rip+hwnd]
-3: cmp eax,PN_MAX
+ cmp eax,PN_MAX
  jb 4f
  STR rcx,"화면은 네 개까지 나눌 수 있습니다."
  call message
- LEAVE_
+ jmp 8f
 4: STR rcx,"/pane %u %u "
  call u8w
  inv wsprintfW,+tab_args,rax,r13,r12
+ xor r14d,r14d             # afterwards: 1 the tab closes here, 2 the window or pane too
  cmp dword ptr [rip+npages],0
- je 7f                     # nothing open: an empty pane
- xor r14d,r14d             # 1: the tab moves there
- cmp dword ptr [rip+tab_n],2
+ jne 41f
+ test r15d,r15d            # nothing open: an empty pane (not when moving)
+ jnz 8f
+ jmp 7f
+41: cmp dword ptr [rip+tab_n],2
  jb 5f
- inc r14d
+ mov r14d,1
  jmp 6f
-5: call cur_modified       # one tab: the same file in both, when it is saved
- jne 51f
+5: test r15d,r15d
+ jz 51f
+ mov r14d,2
+ jmp 6f
+51: call cur_modified      # one tab: the same file in both, when it is saved
+ jne 52f
  cmp dword ptr [rip+need_as],0
  je 6f
-51: STR rcx,"편집 중인 문서가 하나뿐입니다. 저장하거나 다른 문서를 연 뒤 나누세요."
+52: STR rcx,"편집 중인 문서가 하나뿐입니다. 저장하거나 다른 문서를 연 뒤 나누세요."
  call message
- LEAVE_
+ jmp 8f
 6: call tab_payload
  test eax,eax
- jz 9f
+ jz 8f
  STR rcx,"%u "
  call u8w
  lea rcx,[rip+tab_args]
@@ -652,17 +690,53 @@ PROC pn_spawn
  inv lstrcatW,+tab_args,+dq_w
 7: inv ShellExecuteW,[rip+hwnd],0,+self_path,+tab_args,0,1
  cmp rax,32
- jbe 8f
+ jbe 75f
  test r14d,r14d
  jz 9f
- mov dword ptr [rip+tab_noask],1
- inv tab_close,"dword ptr [rip+tab_cur]"
- LEAVE_
-8: test r14d,r14d
- jz 81f
+ call tab_gone
+ jmp 9f
+75: test r14d,r14d
+ jz 76f
  call tab_unpay
-81: STR rcx,"화면을 나누지 못했습니다."
+76: STR rcx,"화면을 나누지 못했습니다."
  call message
+8: xor eax,eax
+ LEAVE_
+9: mov eax,1
+ LEAVE_
+# pn_info (0x801E): ecx = what, rdx = lParam -> rax. 0: this pane's toolbar height | width << 16 |
+#  height << 32; 1: the window it is in; 2: the place of pane rdx in this window (0 itself);
+#  3: the direction its panes go (1 one above the other)
+PROC pn_info
+ cmp ecx,3
+ jne 1f
+ mov eax,[rip+pn_dir]
+ LEAVE_
+1: cmp ecx,1
+ je 2f
+ cmp ecx,2
+ je 3f
+ mov eax,[rip+clienth]
+ shl rax,32
+ mov ecx,[rip+clientw]
+ shl ecx,16
+ or ecx,[rip+tbh]
+ or rax,rcx
+ LEAVE_
+2: mov rax,[rip+pn_host]
+ test rax,rax
+ jnz 9f
+ mov rax,[rip+hwnd]
+ LEAVE_
+3: lea rsi,[rip+pn_hw]
+ mov eax,1
+4: cmp eax,[rip+pn_n]
+ jae 5f
+ cmp [rsi+rax*8],rdx
+ je 9f
+ inc eax
+ jmp 4b
+5: xor eax,eax
 9: LEAVE_
 # pn_args: rcx = argv, edx = argc. "/pane host direction [flags file name]"
 PROC pn_args
@@ -680,8 +754,7 @@ PROC pn_args
  mov [rip+pn_arghost],rax  # a window handle fits 32 bits
  mov rcx,[rsi+24]
  call wtoi
- and eax,1
- mov [rip+pn_argdir],eax
+ mov [rip+pn_argdir],eax   # direction | place << 1
  cmp ebx,7
  jb 9f
  mov rcx,[rsi+32]

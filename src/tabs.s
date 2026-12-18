@@ -42,6 +42,10 @@ tab_moved: .long 0
 tab_out: .long 0
 tab_noask: .long 0         # closing without the question: the document went elsewhere
 tab_mx: .quad 0            # held while a start of the program looks for a window to hand to
+tab_pt: .long 0,0          # the pointer while a tab is held
+ .globl tab_min
+tab_min: .long 2           # tabs needed for the strip: 1 in panes and in windows split off
+tab_solo: .long 0          # this window was split off from another
  .globl win_on
 win_on: .long 0            # started for a tab moved out: place, document
 win_rc: .long 0,0,0,0
@@ -381,7 +385,8 @@ tab_w:                     # -> eax = width of one tab, ecx = left edge of the f
 PROC tab_hit
  mov esi,ecx
  mov eax,-2
- cmp dword ptr [rip+tab_n],2
+ mov ecx,[rip+tab_min]
+ cmp [rip+tab_n],ecx
  jb 9f
  cmp edx,[rip+tbh]
  jl 9f
@@ -446,7 +451,8 @@ PROC tab_draw,64           # rcx = dc
  LOC _x,20
  LOC _g,24
  mov r12,rcx
- cmp dword ptr [rip+tab_n],2
+ mov eax,[rip+tab_min]
+ cmp [rip+tab_n],eax
  jb 9f
  xor eax,eax
  mov [rbp+_rc],eax
@@ -714,7 +720,9 @@ PROC tab_dmove             # ecx, edx = pointer while a tab is held
  cmp eax,esi
  jl 9f
  mov dword ptr [rip+tab_moved],1
-2: SCALE esi,48            # away from the strip?
+2: mov [rip+tab_pt],r12d
+ mov [rip+tab_pt+4],r13d
+ SCALE esi,48            # away from the strip?
  xor edi,edi
  mov eax,[rip+tbh]
  sub eax,esi
@@ -738,10 +746,21 @@ PROC tab_dmove             # ecx, edx = pointer while a tab is held
  je 5f
  mov [rip+tab_out],edi
  call redraw
-5: mov edx,32512
- test edi,edi
- jz 6f
+5: test edi,edi
+ jz 51f
+ inv ClientToScreen,[rip+hwnd],+tab_pt # away from the strip: where it would go, shown
+ inv dock_eval,"dword ptr [rip+tab_pt]","dword ptr [rip+tab_pt+4]"
+ call dock_show
+ mov edx,32512
+ cmp dword ptr [rip+dk_zone],DK_NONE
+ jne 6f
  mov edx,32646             # a window of its own when let go here
+ cmp dword ptr [rip+tab_n],2
+ jae 6f
+ mov edx,32648             # the last tab, nowhere: nothing
+ jmp 6f
+51: call dock_hide
+ mov edx,32512
 6: inv LoadCursorW,0,rdx
  inv SetCursor,rax
  test edi,edi
@@ -764,44 +783,37 @@ PROC tab_dup,24            # ecx, edx = where a held tab was let go
  LOC _pt,0
  mov [rbp+_pt],ecx
  mov [rbp+_pt+4],edx
+ call dock_hide
  mov eax,[rip+tab_out]
  mov dword ptr [rip+tab_out],0
  test eax,eax
  jz 8f
- cmp dword ptr [rip+tab_n],2
- jb 8f
  inv ClientToScreen,[rip+hwnd],_pt
- inv WindowFromPoint,[rbp+_pt]
+ inv dock_eval,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]"
+ mov dword ptr [rip+dk_zone],DK_NONE
+ cmp eax,DK_STAY
+ je 8f
+ cmp eax,DK_NONE
+ jne 3f
+ cmp dword ptr [rip+tab_n],2 # nowhere: a window of its own (not for the last tab)
+ jb 8f
+ inv tab_newwin,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]"
+ jmp 8f
+3: cmp eax,DK_CENTER
+ jne 5f
+ mov rbx,[rip+dk_tgt]      # into that pane's tabs
+ inv tab_send,rbx
+ test eax,eax
+ jz 8f
+ inv GetAncestor,rbx,2
  mov rbx,rax
- inv GetDesktopWindow
- mov r12,rax
- mov esi,8
-2: test rbx,rbx            # the nearest viewer window: a pane or a window
- jz 5f
- cmp rbx,r12
- je 5f
- cmp rbx,[rip+hwnd]
- je 5f                     # over itself, away from the strip: a window of its own
- inv same_viewer,rbx
- test eax,eax
- jnz 3f
- inv GetAncestor,rbx,1     # GA_PARENT
- mov rbx,rax
- dec esi
- jnz 2b
- jmp 5f
-3:
- inv same_viewer,rbx
- test eax,eax
- jz 5f
- inv tab_send,rbx          # into that window
- test eax,eax
- jz 5f
- mov dword ptr [rip+tab_noask],1
- inv tab_close,"dword ptr [rip+tab_cur]"
+ call tab_gone
  inv SetForegroundWindow,rbx
  jmp 8f
-5: inv tab_newwin,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]" # a window of its own there
+5: inv GetAncestor,[rip+dk_host],2 # a new pane on that side
+ mov rbx,rax
+ inv pn_spawn_at,[rip+dk_host],"dword ptr [rip+dk_pos]",1
+ inv SetForegroundWindow,rbx
 8: call redraw
  LEAVE_
 # same_viewer: rcx = window -> eax = 1 when it is a viewer window of this same program file

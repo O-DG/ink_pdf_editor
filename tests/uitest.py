@@ -361,12 +361,13 @@ def test_tabmove():
         a.drag([(X(1),y),(X(1)+2,y+1)]);ok(peek(a,'tab_cur')==1,'a small move is a click')
         a.cmd(12);a.drag([(400+a.dx,400),(450+a.dx,430),(500+a.dx,470)]);n=peek(a,'doclen','<Q')
         old={h.value for h in viewers()};ch=peek(a,'clienth')
-        a.drag([(X(1),y),(X(1)+30,y+60),(X(1)+60,ch//2),(X(1)+80,ch-60)],hold=.3);b=wait_new(old)
+        u.SetWindowPos(a.h,W.HWND(-1),0,0,0,0,0x13);cw=peek(a,'clientw');gx,gy=cw+120,ch//2  # let go beside the window, over nothing of its own
+        a.drag([(X(1),y),(X(1)+30,y+60),(X(1)+60,ch//2),(gx,gy)],hold=.3);b=wait_new(old);u.SetWindowPos(a.h,W.HWND(-2),0,0,0,0,0x13)
         ok(b and peek(a,'tab_n')==2 and not wins(a),'pulled away from the strip: a window of its own, no question')
         if b:
             others.append(b);ok(peek(b,'tab_n')==1 and peek(b,'doclen','<Q')==n and peek(b,'hist_i')!=peek(b,'saved_i'),'the edit went along, still unsaved')
             tt=C.create_unicode_buffer(400);u.GetWindowTextW(b.h,tt,400);ok('a.pdf' in tt.value,'under its own name: '+tt.value)
-            r=W.RECT();u.GetWindowRect(b.h,C.byref(r));p=W.POINT(X(1)+80,ch-60);u.ClientToScreen(a.h,C.byref(p));ok(r.left<p.x<r.right and r.top<p.y<r.bottom,'where it was let go')
+            r=W.RECT();u.GetWindowRect(b.h,C.byref(r));p=W.POINT(gx,gy);u.ClientToScreen(a.h,C.byref(p));ok(r.left<p.x<r.right and r.top<p.y<r.bottom,'where it was let go')
             ok(T()==t0,'its temporary copy is gone')
         old={h.value for h in viewers()};a.cmd(39,1);c=wait_new(old)
         ok(c and peek(a,'tab_n')==1,'Ctrl+Shift+N: the open tab in a window of its own')
@@ -452,6 +453,72 @@ def test_panes():
         a.cmd(65,1);e=wait_kid(a,set())
         if e:
             xs.append(e);u.PostMessageW(a.h,0x10,0,0);ok(gone(e) and gone(a),'closing the window closes its panes')
+    finally:
+        for x in xs: x.kill()
+        a.kill()
+
+def dockbox(x):                   # the see-through box of a dragging viewer: visible, screen rectangle
+    r=[]
+    def cb(h,l):
+        c=C.create_unicode_buffer(64);u.GetClassNameW(W.HWND(h),c,64);pid=W.DWORD();u.GetWindowThreadProcessId(W.HWND(h),C.byref(pid))
+        if c.value=='InkPdfDock' and pid.value==x.p.pid: r.append(h)
+        return 1
+    u.EnumWindows(C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)(cb),0)
+    if not r or not u.IsWindowVisible(W.HWND(r[0])): return None
+    q=W.RECT();u.GetWindowRect(W.HWND(r[0]),C.byref(q));return q.left,q.top,q.right,q.bottom
+def scr(x):                       # a window's client area on the screen
+    r=W.RECT();u.GetClientRect(x.h,C.byref(r));p=W.POINT(0,0);u.ClientToScreen(x.h,C.byref(p));return p.x,p.y,p.x+r.right,p.y+r.bottom
+def away(h):                      # a window on the half of the screen the real pointer is not on: a box shown
+    c=W.POINT();u.GetCursorPos(C.byref(c));sw,sh=u.GetSystemMetrics(0),u.GetSystemMetrics(1)   # under it makes Windows
+    x=20 if c.x>sw//2 else sw//2+20;u.SetWindowPos(h,0,x,20,sw//2-40,sh-120,0x14);time.sleep(.6)  # send a move from there
+def drag_tab(x,i,sx,sy,look=None,want=lambda g:True):  # tab i of x held, carried to screen point sx, sy, let go
+    s=x.dpi/96;n=peek(x,'tab_n');w=min(int((peek(x,'clientw')-44*s)/n),int(220*s));tx=int(6*s)+i*w+w//3;ty=(peek(x,'tbh')+peek(x,'barh'))//2
+    p=W.POINT(sx,sy);u.ScreenToClient(x.h,C.byref(p))
+    x.post(0x201,1,x.xy(tx,ty),.1);x.post(0x200,1,x.xy(tx+10,ty+70),.1);x.post(0x200,1,x.xy((tx+p.x)//2,(ty+p.y)//2),.1)
+    got=None
+    for _ in range(20):           # the real pointer moves too while the tab is held: say where again until it shows
+        x.post(0x200,1,x.xy(p.x,p.y),.15)
+        got=look() if look else None
+        if not look or want(got): break
+    x.post(0x202,0,x.xy(p.x,p.y),1.5);return got
+def test_dock():
+    print('--- docking tabs');a=App(P('a.pdf'));hand(a,P('ax.pdf'));hand(a,P('many.pdf'));xs=[]
+    top=lambda hs:[u.SetWindowPos(h,W.HWND(-1),0,0,0,0,0x13) for h in hs]
+    try:
+        away(a.h);top([a.h]);L,T,R,B=scr(a);tb=peek(a,'tbh');my=(T+tb+B)//2
+        f=lambda box:box and abs(box[0]-(L+R)//2)<3 and abs(box[2]-R)<3 and abs(box[1]-(T+tb))<3 and abs(box[3]-B)<3
+        box=drag_tab(a,2,R-30,my,lambda:dockbox(a),f)
+        ok(f(box),'near the right edge: the right half is shown (%r)'%(box,))
+        b=wait_kid(a,set());ok(b and peek(a,'pn_n')==2 and peek(a,'pn_dir')==0 and peek(a,'tab_n')==2 and peek(b,'npages')==40 and dockbox(a) is None,'let go there: a pane on the right with that tab')
+        if not b: return
+        xs.append(b);bl,bt,br,bb=scr(b);W3=(R-L)/3;hand(a,P('many.pdf'))
+        f=lambda box:box and abs(box[0]-(L+2*W3))<4 and abs(box[2]-R)<3 and abs(box[1]-(T+tb))<3
+        box=drag_tab(a,2,br-20,(bt+bb)//2,lambda:dockbox(a),f)
+        ok(f(box),'near the right edge of the other pane: the last third is shown (%r)'%(box,))
+        c=wait_kid(a,{b.h.value});ok(c and peek(a,'pn_n')==3 and peek(a,'pn_dir')==0 and peek(a,'tab_n')==2,'let go there: a third pane after it')
+        if c:
+            xs.append(c);hw=struct.unpack('<4Q',bytes(peek(a,'pn_hw','<32s')))
+            ok(hw[1]==b.h.value and hw[2]==c.h.value,'in that order')
+            bl,bt,br,bb=scr(b);nb=peek(b,'tab_n')
+            f=lambda box:box and abs(box[0]-bl)<3 and abs(box[2]-br)<3 and abs(box[1]-bt)<3 and abs(box[3]-bb)<3
+            box=drag_tab(a,1,(bl+br)//2,bb-15,lambda:dockbox(a),f)
+            ok(f(box),'panes side by side, near a bottom edge: that whole pane is shown')
+            ok(peek(b,'tab_n')==nb+1 and peek(a,'tab_n')==1 and peek(a,'pn_n')==3,'let go there: the tab joins its tabs')
+        n=peek(a,'tab_n');drag_tab(a,0,L+int(W3/2),my);ok(peek(a,'tab_n')==n and peek(a,'pn_n')==3,'its own middle: nothing happens')
+        if c:
+            n=peek(a,'tab_n');drag_tab(c,0,L+int(W3/2),my)
+            ok(gone(c) and peek(a,'pn_n')==2 and peek(a,'tab_n')==n+1,"a pane's only tab dragged into another pane: the empty pane closes")
+        e=App(P('a.pdf'));xs.append(e);hand(e,P('ax.pdf'));old={h.value for h in viewers()};e.cmd(39,1);d=wait_new(old)
+        ok(peek(e,'tab_n')==1 and peek(e,'barh')==peek(e,'tbh'),'(the window it left, alone, shows no tabs)')
+        ok(d and peek(d,'tab_n')==1 and peek(d,'barh')>peek(d,'tbh'),'a window split off shows its one tab')
+        if d:
+            xs.append(d);top([a.h,d.h]);u.SetWindowPos(d.h,W.HWND(-1),L,T,560,420,0x10);time.sleep(.5);bl,bt,br,bb=scr(b);nb=peek(b,'tab_n')
+            f=lambda box:box and abs(box[0]-bl)<3 and abs(box[2]-br)<3 and abs(box[3]-bb)<3
+            box=drag_tab(d,0,(bl+br)//2,(bt+bb)//2,lambda:dockbox(d),f)
+            ok(f(box),'over the middle of a pane: all of it is shown')
+            ok(gone(d) and peek(b,'tab_n')==nb+1,'let go: its tab joins that pane and the window closes')
+        a.kill();ok(gone(b,6),'the window ended without a word: its panes end too')
+        u.PostMessageW(b.h,0x10,0,0);u.PostMessageW(e.h,0x10,0,0);ok(all(gone(x) for x in xs),'all closed (%s)'%[gone(x) for x in xs])
     finally:
         for x in xs: x.kill()
         a.kill()
@@ -595,7 +662,7 @@ for n in _cn:
     try: _cv[n]=winreg.QueryValueEx(_ck,n)[0]
     except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

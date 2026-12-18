@@ -223,3 +223,11 @@ k_\k: .asciz "\k"
 .set U_NEW,1
 .set U_FAIL,2
 .set U_READY,3
+# where a dragged tab would go (dock.s)
+.set DK_NONE,0             # no viewer there: a window of its own
+.set DK_CENTER,1           # into that pane's tabs
+.set DK_LEFT,2
+.set DK_RIGHT,3
+.set DK_TOP,4
+.set DK_BOTTOM,5
+.set DK_STAY,6             # nothing happens (over itself)

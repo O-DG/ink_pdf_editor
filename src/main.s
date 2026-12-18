@@ -126,7 +126,9 @@ PROC start,128
  call upd_startup
  cmp dword ptr [rip+win_on],0
  je 18f
+ mov dword ptr [rip+tab_solo],1 # split off: its one tab shows, to drag it back
  inv tab_adopt,[rip+win_file],[rip+win_name],"dword ptr [rip+win_flags]"
+ call tab_layout
  jmp 2f
 18:
  # file from the command line
@@ -148,7 +150,15 @@ PROC start,128
 2: inv GetMessageW,_msg,0,0,0
  test eax,eax
  jle 3f
- inv TranslateMessage,_msg
+ cmp qword ptr [rbp+_msg],0 # the thread's own timer: is the window still there?
+ jne 24f
+ cmp dword ptr [rbp+_msg+8],0x113
+ jne 24f
+ inv IsWindow,[rip+hwnd]
+ test eax,eax
+ jz 3f
+ jmp 2b
+24: inv TranslateMessage,_msg
  inv DispatchMessageW,_msg
  jmp 2b
 3: inv ExitProcess,0
@@ -2162,7 +2172,16 @@ PROC bar_layout            # the bar for the current window width
  je 21f
  xor ecx,ecx
 21: mov [rip+tbh],ecx
- cmp dword ptr [rip+tab_n],2
+ mov eax,2                 # the strip: two tabs, or one in panes and split-off windows
+ cmp qword ptr [rip+pn_host],0
+ jne 22f
+ cmp dword ptr [rip+pn_n],1
+ ja 22f
+ cmp dword ptr [rip+tab_solo],0
+ je 23f
+22: mov eax,1
+23: mov [rip+tab_min],eax
+ cmp [rip+tab_n],eax
  jb 3f
  SCALE eax,32              # the tab strip
  add ecx,eax
@@ -3361,6 +3380,7 @@ PROC wndproc,0x120
  MSG 0x801B,.Lwp_pflush
  MSG 0x801C,.Lwp_pbcast
  MSG 0x801D,.Lwp_pisact
+ MSG 0x801E,.Lwp_pinfo
  MSG 0x204,.Lwp_rdown
 .Lwp_def:
  inv DefWindowProcW,rbx,rsi,rdi,[rbp+_l]
@@ -3440,7 +3460,11 @@ PROC wndproc,0x120
  inv pan_start,r13,r14
  jmp .Lwp_zero
 .Lwp_lost:                 # capture taken away
- inv KillTimer,rbx,2
+ cmp dword ptr [rip+drag],D_TAB # (a tab being let go has already left the drag)
+ jne 2f
+ call dock_hide
+ mov dword ptr [rip+tab_out],0
+2: inv KillTimer,rbx,2
  mov dword ptr [rip+drag],D_NONE
  call redraw
  jmp .Lwp_zero
@@ -3579,7 +3603,8 @@ PROC wndproc,0x120
  jl .Lwp_def
  cmp r14d,[rip+barh]
  jge 2f
- cmp dword ptr [rip+tab_n],2
+ mov eax,[rip+tab_min]
+ cmp [rip+tab_n],eax
  jb .Lwp_def
  inv tab_menu,r13,r14
  jmp .Lwp_zero
@@ -3630,6 +3655,9 @@ PROC wndproc,0x120
 .Lwp_pbcast:
  inv pn_bcast,rdi
  jmp .Lwp_zero
+.Lwp_pinfo:
+ inv pn_info,rdi,r12
+ jmp .Lwp_ret
 .Lwp_pisact:
  mov [rip+pn_isact],edi
  call redraw
