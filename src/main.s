@@ -3696,10 +3696,13 @@ PROC wndproc,0x120
  MSG 0x801E,.Lwp_pinfo
  MSG 0x801F,.Lwp_tpclose
  MSG 0x204,.Lwp_rdown
-.Lwp_actapp:               # another program comes forward: the tool options go
+.Lwp_actapp:               # another program comes forward: the tool options go, once it stays there
  test edi,edi
  jnz .Lwp_def
- call tp_close
+ cmp qword ptr [rip+tp_hwnd],0
+ je .Lwp_def
+ mov dword ptr [rip+tp_away],0
+ inv SetTimer,rbx,6,200,0
 .Lwp_def:
  inv DefWindowProcW,rbx,rsi,rdi,[rbp+_l]
  jmp .Lwp_ret
@@ -3714,7 +3717,11 @@ PROC wndproc,0x120
  call pn_paint
  jmp .Lwp_zero
 .Lwp_timer:
- cmp edi,5
+ cmp edi,6
+ jne 1f
+ call tp_look
+ jmp .Lwp_zero
+1: cmp edi,5
  jne 1f
  call pan_slide
  jmp .Lwp_zero

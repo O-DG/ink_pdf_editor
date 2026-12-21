@@ -69,6 +69,8 @@ tp_avail: .long 0          # the fonts there are on this computer
 tp_cls: .long 0
  .p2align 3
 tp_hwnd: .quad 0
+tp_t0: .long 0             # when it opened (ms)
+tp_away: .long 0           # times in a row another program was seen in front
  .p2align 4
 tx_fname: .fill 32,2,0     # UTF-16 face of the installed font chosen
 .bss
@@ -901,6 +903,8 @@ PROC tp_open,144
  test rax,rax
  jz 9f
  inv ShowWindow,rax,4      # SW_SHOWNOACTIVATE
+ call GetTickCount
+ mov [rip+tp_t0],eax
 9: call redraw
  LEAVE_
 PROC tp_close
@@ -916,6 +920,29 @@ PROC tp_close
  call DestroyWindow
  call redraw
 9: LEAVE_
+# tp_look: timer 6, after Windows said that another program comes forward. It also says so for a
+#  window that only flashes up (an input method, a notice), and the options would seem never to
+#  open: they go only when another program is in front twice in a row
+PROC tp_look,16
+ LOC _pid,0
+ cmp qword ptr [rip+tp_hwnd],0
+ je 8f
+ call GetForegroundWindow
+ test rax,rax
+ jz 3f                     # nobody just now: look again
+ mov dword ptr [rbp+_pid],0
+ inv GetWindowThreadProcessId,rax,_pid
+ call GetCurrentProcessId
+ cmp eax,[rbp+_pid]
+ je 8f                     # back here: they stay
+ inc dword ptr [rip+tp_away]
+ cmp dword ptr [rip+tp_away],2
+ jb 9f
+ call tp_close
+8: inv KillTimer,[rip+hwnd],6
+ jmp 9f
+3: mov dword ptr [rip+tp_away],0
+9: LEAVE_
 # tp_toggle: ecx = tool: its options open, or put away when they show
 PROC tp_toggle
  mov rax,[rip+pn_host]     # a pane: the window with the toolbar shows them
@@ -926,8 +953,12 @@ PROC tp_toggle
  LEAVE_
 1: cmp ecx,[rip+tp_tool]
  jne 2f
+ call GetTickCount         # just opened: this is the rest of a double click that was too slow or
+ sub eax,[rip+tp_t0]       #  not quite in place for Windows to call it one. They stay
+ cmp eax,TP_KEEP
+ jb 9f
  call tp_close
- LEAVE_
+9: LEAVE_
 2: call tp_open
  LEAVE_
 # tp_outside: ecx, edx = a press in the main window: the options go, unless it is on

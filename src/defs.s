@@ -216,6 +216,8 @@ k_\k: .asciz "\k"
  .short \b,\c
  .byte \d,\e,\f,\g,\h,\i,\j,\k
 .endm
+# tool.s
+.set TP_KEEP,700           # ms after opening in which another press on the button leaves the options open
 # cover.s: the first page kept for the list on the empty window
 .set COVERW,240            # pixels wide
 .set COVERMAXH,400

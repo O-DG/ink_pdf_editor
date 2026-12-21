@@ -1295,7 +1295,7 @@ tr_tab:
  .long 0,.Ltr184e-.Ltr184,.Ltr184n-.Ltr184
  .asciz "취소선"
 .Ltr184n:
- .asciz "Strikethrough"
+ .asciz "Strike"
  .p2align 2
 .Ltr184e:
 .Ltr185:

@@ -844,16 +844,37 @@ def test_tooldbl():
         return x if 0<x<peek(a,'barw')-8 else None
     def dbl(x):
         for m in (0x201,0x202,0x203,0x202): u.PostMessageW(a.h,m,m!=0x202,a.xy(x,20))
-        time.sleep(.6);a.alive()
+        time.sleep(.8);a.alive()
+    def seen(t): h=peek(a,'tp_hwnd','<Q');return peek(a,'tp_tool')==t and bool(h) and bool(u.IsWindowVisible(W.HWND(h)))
+    def presses(x,s):              # (message, pixels aside, seconds after it)
+        for m,d,w in s: u.PostMessageW(a.h,m,m!=0x202,a.xy(x+d,20));time.sleep(w)
+        time.sleep(.5);a.alive()
+    dn,up=(0x201,0,.05),(0x202,0,.1)
     try:
+        for t,n in ((11,'text'),(12,'pen'),(13,'highlighter')):
+            x=at(t)
+            for what,s in (('the second press a little aside',(dn,up,(0x201,6,.05),(0x202,6,0))),('a slow second press',(dn,(0x202,0,.5),dn,up)),('three quick presses',(dn,up,(0x203,0,.05),up,dn,up))):
+                r=[]
+                for used in (0,1):
+                    a.cmd(9,.2)
+                    if used: a.cmd(t,.3)
+                    presses(x,s);r.append(seen(t))
+                ok(r==[True,True],'%s: %s: the options show, tool in use or not %r'%(n,what,r))
+        a.cmd(9,.2);tp_open(a,12)
+        a.post(0x1C,0,0,.9);ok(seen(12),'another window flashing up does not take the options away')
+        k=C.windll.kernel32;k.GetProcAddress.restype=C.c_void_p;k.GetModuleHandleW.restype=C.c_void_p   # no window is in front on a hidden desktop:
+        fn=k.GetProcAddress(C.c_void_p(k.GetModuleHandleW('user32')),b'GetDesktopWindow')                 # let it see one of another program
+        k.VirtualProtectEx(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['__imp_GetForegroundWindow']),C.c_size_t(8),4,C.byref(W.DWORD()))
+        poke(a,'__imp_GetForegroundWindow',fn,'<Q');a.post(0x1C,0,0,.1);ok(seen(12),'another program comes forward: not at once')
+        time.sleep(.8);ok(not seen(12) and peek(a,'mode')==12,'it stays there: the options go, the tool stays');a.cmd(9,.2)
         for wide in (1,0):
             if not wide: u.SetWindowPos(a.h,0,0,0,620,700,0x16);time.sleep(.8)
             for t,n in ((11,'text'),(12,'pen'),(13,'highlighter')):
                 x=at(t);a.cmd(9,.2);w='' if wide else ' (narrow window)'
                 if not x: ok(not wide,'%s button is out of sight%s'%(n,w));continue
-                dbl(x);ok(peek(a,'mode')==t and peek(a,'tp_tool')==t,n+': twice on another tool'+w);a.cmd(9,.2);a.cmd(t,.2)
-                dbl(x);ok(peek(a,'tp_tool')==t,n+': twice on the tool in use'+w)
-                dbl(x);ok(peek(a,'tp_tool')==t,n+': twice while they show'+w)
+                dbl(x);ok(peek(a,'mode')==t and seen(t),n+': twice on another tool'+w);a.cmd(9,.2);a.cmd(t,.2)
+                dbl(x);ok(seen(t),n+': twice on the tool in use'+w)
+                dbl(x);ok(seen(t),n+': twice while they show'+w)
                 a.click(x,20,.7);ok(peek(a,'tp_tool')==0 and peek(a,'mode')==t,n+': once more puts them away'+w)
         u.SetWindowPos(a.h,0,0,0,1200,700,0x14);time.sleep(.8);x=at(11);u.SetWindowPos(a.h,0,u.GetSystemMetrics(0)-x-100,u.GetSystemMetrics(1)-300,1200,700,0x14);time.sleep(.8)
         a.cmd(9,.2);tp_open(a,11);r=box();X,Y=u.GetSystemMetrics(0),u.GetSystemMetrics(1)
@@ -939,8 +960,9 @@ def test_tools():
         L=[b.raw[64*k:64*k+64].decode('utf-16le').split('\0')[0] for k in range(n)]
         nm=next((x for x in ('Georgia','Verdana','Consolas','Segoe UI','Tahoma') if x in L),None)
         if nm:
-            tot=peek(a,'fl_tot');e=None
+            tot=peek(a,'fl_tot');e=None;end=time.time()+40
             while e is None:
+                assert peek(a,'tp_hwnd','<Q') and time.time()<end,'the options closed by themselves'
                 b=C.create_string_buffer(4*tot);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM['fl_list']),b,4*tot,None)
                 v=struct.unpack('<%di'%tot,b.raw);i=v.index(8+L.index(nm));fs=peek(a,'tp_fs')
                 if fs<=i<fs+7: e=i-fs
