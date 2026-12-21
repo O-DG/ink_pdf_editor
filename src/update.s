@@ -449,3 +449,69 @@ PROC upd_arg               # ecx = tab: its file, quoted, behind upd_args
  .p2align 3
 upd_args: .skip UPD_ARGMAX*2
 .text
+# setup_latest: the installer asks for the newest version first; when there is one, that one is
+#  downloaded (checked as for an update), put in the temporary folder and started in place of this
+#  one -> eax = 1 when it was handed over. Without a connection, or with anything amiss, this
+#  installer goes on by itself. The one it starts is not asked again (it is named -new).
+PROC setup_latest,1200
+ LOC _sha,0
+ LOC _n,32
+ LOC _tmp,48
+ xor eax,eax
+ STR rcx,"InkPdfSetup-new.exe"
+ call u8w
+ mov rsi,rax
+ lea rcx,[rip+self_path]
+ call base_name
+ inv lstrcmpiW,rax,rsi
+ test eax,eax
+ jz 8f                     # this is the newest one itself
+ mov dword ptr [rip+upd_prog],0
+ call upd_info
+ cmp eax,U_NEW
+ jne 8f
+ inv http_get,+upd_exe
+ test rax,rax
+ jz 8f
+ mov rbx,rax
+ mov r12,rdx
+ inv BCryptHash,0x41,0,0,rbx,r12,_sha,32
+ test eax,eax
+ js 7f
+ movups xmm0,[rbp+_sha]
+ movups xmm1,[rip+upd_sha]
+ pcmpeqb xmm0,xmm1
+ movups xmm2,[rbp+_sha+16]
+ movups xmm1,[rip+upd_sha+16]
+ pcmpeqb xmm2,xmm1
+ pand xmm0,xmm2
+ pmovmskb eax,xmm0
+ cmp eax,0xFFFF
+ jne 7f
+ inv GetTempPathW,500,_tmp
+ STR rcx,"InkPdfSetup-new.exe"
+ call u8w
+ inv lstrcatW,_tmp,rax
+ inv CreateFileW,_tmp,0x40000000,0,0,2,0x80,0
+ mov r13,rax
+ cmp rax,-1
+ je 7f
+ mov dword ptr [rbp+_n],0
+ inv WriteFile,r13,rbx,r12,_n,0
+ mov esi,eax
+ inv CloseHandle,r13
+ test esi,esi
+ jz 6f
+ cmp [rbp+_n],r12d
+ jne 6f
+ inv VirtualFree,rbx,0,0x8000
+ inv ShellExecuteW,0,0,_tmp,0,0,1
+ xor ecx,ecx
+ cmp rax,32
+ seta cl
+ mov eax,ecx
+ LEAVE_
+6: inv DeleteFileW,_tmp
+7: inv VirtualFree,rbx,0,0x8000
+8: xor eax,eax
+ LEAVE_

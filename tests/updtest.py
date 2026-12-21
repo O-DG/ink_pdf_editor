@@ -54,7 +54,8 @@ def windows():
             p=W.DWORD();u.GetWindowThreadProcessId(W.HWND(h),C.byref(p));u.GetWindowTextW(W.HWND(h),b,400);r.append((h,p.value,b.value))
         return 1
     T=C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p);u.EnumWindows(T(cb),0);return r
-a=App(P('a.pdf'));g['hand'](a,P('many.pdf'));kid=None
+oldexe=open(EXE,'rb').read()
+a=App(P('a.pdf'));g['hand'](a,P('many.pdf'));kid=None;inst=[]
 try:
     a.cmd(70);ok(until(a,6),'no server: could not check');pic(a,'nocheck')
     sv=serve();S.ver='0.0.1';press(a,1);ok(until(a,2),'tried again: this is the latest');pic(a,'latest');press(a,2);ok(state(a)==0 and not peek(a,'uc_hwnd','<Q'),'closed')
@@ -89,7 +90,41 @@ try:
     class Q: pass
     q=Q();q.p=Q();q.p._handle=h
     ok(peek(q,'tab_n')==2,'and the other tab')
+    # the installer: it asks first, and the newest one takes over
+    d=os.path.join(g['tmp'],'dl');os.makedirs(d);setup=os.path.join(d,'InkPdfSetup.exe');open(setup,'wb').write(oldexe)
+    newset=os.path.join(tempfile.gettempdir(),'InkPdfSetup-new.exe')
+    if os.path.exists(newset): os.remove(newset)
+    def pids(n): return [int(l.split('","')[1]) for l in subprocess.run(['tasklist','/FI','IMAGENAME eq '+n,'/FO','CSV','/NH'],capture_output=True,text=True).stdout.splitlines() if l.startswith('"'+n)]
+    def dialogs(pid):
+        r=[];T=C.WINFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)
+        def cb(h,l):
+            p=W.DWORD();u.GetWindowThreadProcessId(W.HWND(h),C.byref(p));b=C.create_unicode_buffer(64);u.GetClassNameW(W.HWND(h),b,64)
+            if p.value==pid and b.value=='#32770' and u.IsWindowVisible(W.HWND(h)): r.append(h)
+            return 1
+        u.EnumWindows(T(cb),0);return r
+    def wait_dialog(n,t=10):
+        e=time.time()+t
+        while time.time()<e:
+            for pid in pids(n):
+                if dialogs(pid): return pid
+            time.sleep(.2)
+    S.ver='999.8.7';S.bad=False;S.delay=0;p0=subprocess.Popen([setup]);inst.append(p0)
+    pid=wait_dialog('InkPdfSetup-new.exe');ok(pid is not None,'an old installer: the newest one opens in its place')
+    ok(p0.poll() is not None and not pids('InkPdfSetup.exe'),'and the old one is gone');ok(os.path.exists(newset) and open(newset,'rb').read()==new,'the one that opened is the newest')
+    if pid: subprocess.run(['taskkill','/F','/PID',str(pid)],capture_output=True)
+    time.sleep(.5)
+    S.bad=True;p1=subprocess.Popen([setup]);inst.append(p1)
+    ok(wait_dialog('InkPdfSetup.exe') is not None and not pids('InkPdfSetup-new.exe'),'a download that fails the check: this installer goes on by itself')
+    p1.kill();S.bad=False;S.ver='0.0.1';p2=subprocess.Popen([setup]);inst.append(p2)
+    ok(wait_dialog('InkPdfSetup.exe') is not None and not pids('InkPdfSetup-new.exe'),'already the newest: it goes on by itself')
+    p2.kill()
 finally:
+    for q in inst:
+        if q.poll() is None: q.kill()
+    for pid in pids('InkPdfSetup-new.exe'): subprocess.run(['taskkill','/F','/PID',str(pid)],capture_output=True)
+    time.sleep(.3)
+    try: os.remove(os.path.join(tempfile.gettempdir(),'InkPdfSetup-new.exe'))
+    except OSError: pass
     if a.p.poll() is None: a.kill()
     if kid: subprocess.run(['taskkill','/F','/PID',str(kid[1])],capture_output=True)
     time.sleep(.5);shutil.rmtree(g['tmp'],ignore_errors=True);shutil.rmtree(W0,ignore_errors=True)

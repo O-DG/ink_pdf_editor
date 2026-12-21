@@ -660,6 +660,9 @@ PROC setup_main
  inc ecx
  cmp ecx,5
  jb 6b
+ call setup_latest         # a newer installer is there: that one takes over
+ test eax,eax
+ jnz 8f
 7: call run_setup
 8: mov eax,1
  LEAVE_
