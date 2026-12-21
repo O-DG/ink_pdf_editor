@@ -5,11 +5,13 @@
 #  release is this very program. It is downloaded over HTTPS, checked against the
 #  SHA-256 and takes the place of the running file. Network access happens on a thread.
 # ============================================================================
+.set UPD_ARGMAX,32000
 .section .rdata,"dr"
 upd_host: .asciz "github.com"
 upd_txt: .asciz "/O-DG/ink_pdf_viewer/releases/latest/download/update.txt"
 upd_exe: .asciz "/O-DG/ink_pdf_viewer/releases/latest/download/InkPdfSetup.exe"
-s_quoted: .asciz "\"%s\""
+s_quoted: .asciz "\"%s\" "
+upd_one: .asciz "1"
 .text
 
 PROC u8to                  # rcx = UTF-8, rdx = buffer of 512 characters (any thread)
@@ -24,6 +26,7 @@ PROC http_get,0x440        # rcx = path on [upd_host] -> rax = data (free with V
  LOC _req,0x410
  LOC _n,0x418
  LOC _st,0x420
+ LOC _len,0x428
  mov r12,rcx
  xor eax,eax
  mov [rbp+_ses],rax
@@ -61,13 +64,27 @@ PROC http_get,0x440        # rcx = path on [upd_host] -> rax = data (free with V
  inv WinHttpQueryHeaders,[rbp+_req],0x20000013,0,_st,_n,0 # status as a number
  cmp dword ptr [rbp+_st],200
  jne 9f
- inv VirtualAlloc,0,MAXDL,0x3000,4
+ cmp dword ptr [rip+upd_prog],0 # the program: how long it is, for the bar
+ je 1f
+ mov dword ptr [rbp+_n],4
+ mov dword ptr [rbp+_len],0
+ inv WinHttpQueryHeaders,[rbp+_req],0x20000005,0,_len,_n,0
+ test eax,eax
+ jz 1f
+ mov eax,[rbp+_len]
+ mov [rip+upd_total],eax
+1: inv VirtualAlloc,0,MAXDL,0x3000,4
  mov r13,rax
  test rax,rax
  jz 9f
 2: mov r8d,MAXDL-64
  sub r8d,r14d
  jz 9f                     # far too big for this program
+ cmp dword ptr [rip+upd_cancel],0
+ jne 9f
+ mov eax,8192              # in pieces: the bar follows
+ cmp r8d,eax
+ cmova r8d,eax
  lea rdx,[r13+r14]
  mov dword ptr [rbp+_n],0
  inv WinHttpReadData,[rbp+_req],rdx,r8,_n
@@ -75,7 +92,10 @@ PROC http_get,0x440        # rcx = path on [upd_host] -> rax = data (free with V
  jz 9f
  mov eax,[rbp+_n]
  add r14d,eax
- test eax,eax
+ cmp dword ptr [rip+upd_prog],0
+ je 21f
+ mov [rip+upd_got],r14d
+21: test eax,eax
  jnz 2b
  mov r15d,1
 9:
@@ -187,9 +207,13 @@ PROC upd_fetch,48          # thread: download, verify, store beside the program
  LOC _n,32
  mov edi,U_FAIL
  call upd_info             # version and checksum that belong together
+ mov edi,eax               # none (taken back meanwhile), or failed
  cmp eax,U_NEW
  jne 9f
+ mov edi,U_FAIL
+ mov dword ptr [rip+upd_prog],1
  inv http_get,+upd_exe
+ mov dword ptr [rip+upd_prog],0
  test rax,rax
  jz 9f
  mov rbx,rax
@@ -259,6 +283,8 @@ PROC upd_startup,16        # normal start: tidy up, check once a day if the user
  STR rcx,".new"
  call u8w
  inv lstrcatW,+upd_path,rax
+ cmp qword ptr [rip+pn_arghost],0 # a pane: its window looks after this
+ jne 9f
  call is_installed
  test eax,eax
  jz 9f
@@ -276,98 +302,150 @@ PROC upd_startup,16        # normal start: tidy up, check once a day if the user
  inv reg_getd,+k_app,rdx,0
  cmp eax,ebx
  je 9f
- STR rdx,"LastCheck"
- inv reg_setd,+k_app,rdx,rbx
+ mov [rip+upd_day],ebx     # noted when there is an answer
  lea rcx,[rip+upd_check]
  xor edx,edx
  call upd_thread
 9: LEAVE_
 PROC upd_command           # toolbar button
+ cmp dword ptr [rip+upd_done],0 # replaced already: it only has to start again
+ jne 3f
  cmp dword ptr [rip+upd_busy],0
- jne 9f
+ jne 4f
  cmp dword ptr [rip+upd_new],0
  jne 2f
+ call upd_ask
+ LEAVE_
+2: inv uc_show,UC_NEW
+ LEAVE_
+3: cmp dword ptr [rip+uc_state],UC_LOAD # the bar is just filling up
+ je 9f
+ inv uc_show,UC_DONE
+ LEAVE_
+4: cmp dword ptr [rip+uc_state],UC_NONE # a check under way, not shown so far
+ jne 9f
+ cmp dword ptr [rip+upd_cancel],0
+ jne 9f
+ inv uc_show,UC_CHECK
+9: LEAVE_
+PROC upd_ask               # is there a new version? the card says so
+ inv uc_show,UC_CHECK
  lea rcx,[rip+upd_check]
  mov edx,1
  call upd_thread
  call redraw
  LEAVE_
-2: call upd_offer
-9: LEAVE_
-PROC upd_offer             # a new version is known: install it?
- inv u8w,+upd_ver
- mov rbx,rax
- inv u8w,+curver
- mov rsi,rax
- STR rcx,"새 버전 %s이(가) 있습니다. (현재 %s)\n\n지금 업데이트할까요?"
- call u8w
- mov rdx,rax
- inv wsprintfW,+regbuf,rdx,rbx,rsi
- inv u8w,+appname
- mov r8,rax
- inv MessageBoxW,[rip+hwnd],+regbuf,r8,0x24
- cmp eax,6
+PROC upd_start             # download it, with the card showing how far
+ cmp dword ptr [rip+upd_busy],0
  jne 9f
+ mov dword ptr [rip+upd_got],0
+ mov dword ptr [rip+upd_total],0
+ inv uc_show,UC_LOAD
  lea rcx,[rip+upd_fetch]
  xor edx,edx
  call upd_thread
  call redraw
 9: LEAVE_
-PROC upd_result            # ecx = U_*, edx = 1 when the user is waiting for it
+PROC upd_result            # ecx = U_*: what a thread came back with
  mov ebx,ecx
- mov esi,edx
  mov dword ptr [rip+upd_busy],0
  call redraw
- cmp ebx,U_NEW
- jne 2f
- mov dword ptr [rip+upd_new],1
- test esi,esi              # found by the daily check: the button lights up
- jz 9f
- call upd_offer
- jmp 9f
-2: test esi,esi
- jz 9f
+ cmp dword ptr [rip+upd_cancel],0
+ je 1f
+ mov dword ptr [rip+upd_cancel],0 # given up
  cmp ebx,U_READY
+ jne 9f
+ inv DeleteFileW,+upd_path
+ jmp 9f
+1: mov r12d,[rip+uc_state]
+ cmp ebx,U_FAIL
+ je 11f
+ cmp dword ptr [rip+upd_day],0 # the daily check had its answer
+ je 11f
+ STR rdx,"LastCheck"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+upd_day]"
+ mov dword ptr [rip+upd_day],0
+11: cmp ebx,U_NEW
+ jne 2f
+ mov dword ptr [rip+upd_new],1 # the button lights up, the card tells
+ inv uc_show,UC_NEW
+ jmp 9f
+2: cmp ebx,U_READY
  je 4f
- mov esi,0x40
- STR rcx,"최신 버전을 사용하고 있습니다."
+ mov ecx,UC_LATEST
  cmp ebx,U_NONE
- je 3f
- mov esi,0x30
- STR rcx,"업데이트를 확인하거나 받지 못했습니다. 인터넷 연결을 확인하고 나중에 다시 시도하세요."
-3: call ask
+ jne 21f
+ mov dword ptr [rip+upd_new],0
+ jmp 22f
+21: mov ecx,UC_NOCHECK
+ cmp r12d,UC_LOAD
+ jne 22f
+ mov ecx,UC_NOLOAD
+22: test r12d,r12d            # nobody is waiting for it
+ jz 9f
+ call uc_show
  jmp 9f
 4: inv swap_in,+upd_path,0
  test eax,eax
  jnz 5f
  inv DeleteFileW,+upd_path
- mov esi,0x30
- STR rcx,"프로그램 파일을 바꾸지 못했습니다. 다른 INK PDF 창을 닫고 다시 시도하세요."
- call ask
+ inv uc_show,UC_NOSWAP
  jmp 9f
 5: mov dword ptr [rip+upd_new],0
+ mov dword ptr [rip+upd_done],1 # the bar fills up, then the card asks (uc_tick)
  call is_installed
  test eax,eax
- jz 6f
+ jz 9f
  inv u8w,+upd_ver
  mov r8,rax
  STR rdx,"DisplayVersion"
  inv reg_set,+k_uninst,rdx,r8
-6: mov esi,0x24
- STR rcx,"업데이트했습니다. 지금 다시 시작할까요?"
- call ask
- cmp eax,6
- jne 9f
- inv edit_end,1
- call confirm_discard
+9: LEAVE_
+PROC upd_restart           # the new program with these documents in place of this one
+ mov r13d,[rip+tab_cur]
+ call tab_quit             # as when the window is closed: every tab, every pane may ask
  test eax,eax
  jz 9f
- mov word ptr [rip+regbuf],0
+ call pn_close
+ test eax,eax
+ jz 9f
+ mov word ptr [rip+upd_args],0
  cmp dword ptr [rip+npages],0
  je 7f
- inv u8w,+s_quoted
- mov rdx,rax
- inv wsprintfW,+regbuf,rdx,+filepath
-7: inv ShellExecuteW,0,0,+self_path,+regbuf,0,1
+ call tab_stash
+ xor r12d,r12d
+2: cmp r12d,r13d            # the open one last: the last one opened shows
+ je 3f
+ inv upd_arg,r12
+3: inc r12d
+ cmp r12d,[rip+tab_n]
+ jb 2b
+ inv upd_arg,r13
+7: STR rcx,"INKPDF_NO_HANDOFF" # it must not hand the documents to this window
+ call u8w
+ mov rbx,rax
+ inv u8w,+upd_one
+ inv SetEnvironmentVariableW,rbx,rax
+ inv ShellExecuteW,0,0,+self_path,+upd_args,0,1
  inv DestroyWindow,[rip+hwnd]
 9: LEAVE_
+PROC upd_arg               # ecx = tab: its file, quoted, behind upd_args
+ lea rax,[rip+tabs]
+ mov rbx,[rax+rcx*8]
+ test rbx,rbx
+ jz 9f
+ cmp dword ptr [rbx+TB_NEEDAS],0 # never saved: there is no file
+ jne 9f
+ inv lstrlenW,+upd_args
+ cmp eax,UPD_ARGMAX-1050
+ ja 9f
+ lea rdi,[rip+upd_args]
+ lea rdi,[rdi+rax*2]
+ inv u8w,+s_quoted
+ lea r8,[rbx+TB_PATH]
+ inv wsprintfW,rdi,rax,r8  # (it stops at 1024 characters)
+9: LEAVE_
+.bss
+ .p2align 3
+upd_args: .skip UPD_ARGMAX*2
+.text

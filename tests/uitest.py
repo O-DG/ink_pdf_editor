@@ -727,6 +727,21 @@ def tp_click(a,i,t=.5):
 def tp_open(a,t):                  # the options of tool t, whatever was open
     if peek(a,'mode')!=t: a.cmd(t)
     if peek(a,'tp_tool')!=t: a.cmd(t)
+def test_updcard():
+    print('--- update card');a=App(P('a.pdf'));hand(a,P('many.pdf'))
+    try:
+        a.cmd(65,1);b=wait_kid(a,set());a.post(0x8003,1,0,.6);h=peek(a,'uc_hwnd','<Q')
+        def spot():
+            r=W.RECT();c=W.RECT();u.GetWindowRect(W.HWND(h),C.byref(r));u.GetClientRect(a.h,C.byref(c));p=W.POINT(0,0);u.ClientToScreen(a.h,C.byref(p));return r.left-p.x,c.right-(r.right-p.x),c.bottom-(r.bottom-p.y)
+        ok(h and peek(a,'uc_state')==3,'a new version found: the card shows');l,r,d=spot();ok(r==d and 0<r<60,'in the lower right corner')
+        u.GetTopWindow.restype=C.c_void_p;ok(u.GetTopWindow(a.h)==h,'above the panes')
+        a.click(300,300);ok(peek(a,'uc_state')==3,'the document stays usable under it')
+        u.SetWindowPos(a.h,0,0,0,900,600,0x16);time.sleep(1);l,r,d=spot();ok(r==d and 0<r<60 and u.GetTopWindow(a.h)==h,'it keeps its corner when the window changes')
+        x0,y0,x1,y1=struct.unpack('<4i',peek(a,'uc_r2','<16s'));u.PostMessageW(W.HWND(h),0x202,0,((y0+y1)//2<<16)|((x0+x1)//2));time.sleep(.4)
+        ok(peek(a,'uc_hwnd','<Q')==0 and peek(a,'upd_new')==1,'later: it goes, the button stays lit')
+        a.post(0x8003,2,0,.3);ok(peek(a,'uc_hwnd','<Q')==0,'a daily check that failed says nothing')
+        a.cmd(70);ok(peek(a,'uc_state')==3,'the button brings it back')
+    finally: a.kill()
 def test_tools():
     print('--- tool options');a=App(P('a.pdf'));a.cmd(60);X=a.dx
     try:
@@ -933,7 +948,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

@@ -549,6 +549,12 @@ pancur: .long -1
  VAR upd_ver,16
  VAR upd_busy,4
  VAR upd_new,4
+ VAR upd_got,4             # bytes of the program so far, and all of them (0: not known)
+ VAR upd_total,4
+ VAR upd_prog,4            # http_get tells how far it is
+ VAR upd_cancel,4
+ VAR upd_done,4            # the file is replaced: this is the old program running on
+ VAR upd_day,4             # the daily check under way: the day
  VAR opt_assoc,4
  VAR opt_desk,4
  VAR opt_menu,4

@@ -3685,7 +3685,7 @@ PROC wndproc,0x120
  call redraw
  jmp .Lwp_zero
 .Lwp_update:
- inv upd_result,edi,r12
+ inv upd_result,edi
  jmp .Lwp_zero
 .Lwp_commit:
  inv edit_end,1

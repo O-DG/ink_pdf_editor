@@ -70,7 +70,11 @@ pn_gap:                    # -> eax = width of a bar
  ret
 
 # pn_layout: the client area pn_W x pn_H shared by the panes, under the one toolbar
-PROC pn_layout,16
+PROC pn_layout
+ call pn_layout0
+ call uc_place             # the update card stays in its corner, above the panes
+ LEAVE_
+PROC pn_layout0,16
  LOC _try,0
  mov r12d,[rip+pn_W]
  mov r13d,[rip+pn_H]
