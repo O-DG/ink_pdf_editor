@@ -754,6 +754,31 @@ def test_tooldbl():
         time.sleep(.5);b.post(0x100,0x50,0,.8);ok(peek(a,'tp_tool')==12 and peek(b,'tp_tool')==0,'P in the pane: at the toolbar too')
         b.post(0x100,0x1B,0,.8);ok(peek(a,'tp_tool')==0 and peek(b,'mode')==10,'Esc in the pane')
     finally: a.kill()
+def test_hands():
+    print('--- the hands of the pointer');a=App(P('many.pdf'));X=a.dx
+    cur=lambda: peek(a,'cur_now')
+    def over(x,y): a.post(0x200,0,a.xy(x,y));u.SendMessageW(a.h,0x20,a.h,1);time.sleep(.05)   # moved there: Windows asks for the pointer
+    try:
+        a.cmd(9,.2);a.post(0x200,0,a.xy(300,40));a.post(0x200,0,a.xy(500+X,400),.1);a.post(0x100,0x20,0,.1);ok(cur()==1,'Space: the open hand')
+        y=peek(a,'scrolly');a.post(0x201,1,a.xy(500+X,400),.1);ok(cur()==2,'taken hold: the closed hand')
+        for i in range(1,8): a.post(0x200,1,a.xy(500+X,400-i*30),.015)
+        ok(cur()==2 and peek(a,'scrolly')>y,'closed while the view moves')
+        a.post(0x200,1,a.xy(500+X,20),.1);ok(cur()==2,'and over the toolbar');a.post(0x200,1,a.xy(500+X,200),.1)
+        for i in range(1,5): a.post(0x200,1,a.xy(500+X,200+i*40),.01)
+        a.post(0x202,0,a.xy(500+X,360),.05);ok(cur()==1,'let go: open again, also while it slides on');time.sleep(1)
+        a.post(0x201,1,a.xy(500+X,400),.1);a.post(0x101,0x20,0,.1);ok(cur()==2,'Space let go first: still held')
+        a.post(0x202,0,a.xy(500+X,400),.1);ok(cur()==32512,'then the arrow')
+        a.post(0x207,16,a.xy(500+X,400),.1);ok(cur()==2,'middle button: closed too');a.post(0x208,0,a.xy(500+X,400),.1);ok(cur()==32512,'and the arrow after it')
+        a.cmd(12,.2);a.post(0x100,0x20,0,.1);ok(cur()==1,'with a tool: open');over(300,20);ok(cur()==32512,'not over the toolbar');a.post(0x101,0x20,0,.1);over(500+X,400);ok(cur()==32515,'and the pointer of the tool comes back')
+        class II(C.Structure): _fields_=[('icon',W.BOOL),('x',W.DWORD),('y',W.DWORD),('m',C.c_void_p),('c',C.c_void_p)]
+        class BM(C.Structure): _fields_=[('t',C.c_long),('w',C.c_long),('h',C.c_long),('b',C.c_long),('p',W.WORD),('bits',W.WORD),('d',C.c_void_p)]
+        n=32*u.GetDpiForWindow(a.h)//96
+        for q in struct.unpack('<2Q',peek(a,'hand_h','<16s')):
+            i=II();b=BM();r=u.GetIconInfo(C.c_void_p(q),C.byref(i));g.GetObjectW(C.c_void_p(i.c),C.sizeof(b),C.byref(b));ok(r and not i.icon and (b.w,b.h)==(n,n) and (i.x,i.y)==(15*n//32,16*n//32),'a pointer of the right size, held at the palm %r'%((b.w,b.h,i.x,i.y),))
+        u.SetWindowPos(a.h,0,0,0,480,700,0x16);time.sleep(.8);ok(peek(a,'tb_total')>peek(a,'barw'),'a toolbar wider than the window');a.post(0x201,1,a.xy(400,20),.05);c0=cur()
+        for i in range(1,6): a.post(0x200,1,a.xy(400-i*20,20),.02)
+        ok(c0!=2 and cur()==2,'the toolbar swiped: closed');a.post(0x202,0,a.xy(300,20),.1);ok(cur()==32512,'let go: the arrow')
+    finally: a.kill()
 def test_updcard():
     print('--- update card');a=App(P('a.pdf'));hand(a,P('many.pdf'))
     try:
@@ -975,7 +1000,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

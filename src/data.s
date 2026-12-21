@@ -501,6 +501,9 @@ pancur: .long -1
  VAR curx,4
  VAR cury,4
  VAR hotbtn,4
+ VAR hand_h,16             # the open and the closed hand
+ VAR hand_dpi,4            #  made for this size
+ VAR cur_now,4             # the pointer set last
  VAR tip_on,4
  VAR tip_t,240
  VAR tip_s,800

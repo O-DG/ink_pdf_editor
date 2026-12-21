@@ -6,6 +6,8 @@
 .set M_PEN,12
 .set M_HIGH,13
 .set M_STAMP,14
+.set CUR_OPEN,1            # the hands (hands.s), beside the numbers of the system's pointers
+.set CUR_SHUT,2
 .set D_NONE,0
 .set D_PAN,1
 .set D_PEN,2
@@ -2349,6 +2351,7 @@ PROC bar_drag              # ecx = pointer x while the bar is held
  jl 9f                     # still a click
  mov dword ptr [rip+tb_moved],1
  mov dword ptr [rip+hotbtn],0
+ call set_cursor
 2: mov esi,r12d
  sub esi,[rip+dragx]
  jz 9f
@@ -3464,8 +3467,51 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  mov edx,[rip+cury]
  call hover
 9: LEAVE_
+# hand_cur: ecx = CUR_OPEN / CUR_SHUT -> rax = that hand, as large as the screen asks for
+PROC hand_cur
+ lea ebx,[rcx-1]
+ mov eax,[rip+dpi]
+ cmp eax,[rip+hand_dpi]
+ je 2f
+ mov [rip+hand_dpi],eax    # another screen: drawn again
+ .irp o,0,8
+ mov rcx,[rip+hand_h+\o]
+ mov qword ptr [rip+hand_h+\o],0
+ test rcx,rcx
+ jz 1f
+ call DestroyCursor
+1:
+ .endr
+2: lea rsi,[rip+hand_h]
+ mov rax,[rsi+rbx*8]
+ test rax,rax
+ jnz 9f
+ SCALE r12d,32
+ xor ecx,ecx               # the picture at least that large
+ cmp r12d,32
+ setg cl
+ xor eax,eax
+ cmp r12d,48
+ setg al
+ add ecx,eax
+ lea eax,[rbx+rbx*2]
+ add eax,ecx
+ shl eax,4
+ lea rdi,[rip+hand_tab]
+ add rdi,rax
+ inv CreateIconFromResourceEx,[rdi],"dword ptr [rdi+8]",0,0x30000,r12,r12,0
+ mov [rsi+rbx*8],rax
+9: LEAVE_
 PROC set_cursor
- call pn_cursor            # over a bar between panes
+ mov edx,CUR_SHUT          # the view is held, wherever the pointer gets to
+ mov eax,[rip+drag]
+ cmp eax,D_PAN
+ je 8f
+ cmp eax,D_BAR             # the toolbar too, once it moves
+ jne 1f
+ cmp dword ptr [rip+tb_moved],0
+ jne 8f
+1: call pn_cursor          # over a bar between panes
  mov edx,eax
  test eax,eax
  jnz 8f
@@ -3474,11 +3520,7 @@ PROC set_cursor
  test eax,eax
  jnz 8f
  mov edx,32512
- cmp dword ptr [rip+drag],D_PAN
- jne 2f
- mov edx,32646
- jmp 8f
-2: mov eax,[rip+cury]
+ mov eax,[rip+cury]
  cmp eax,[rip+barh]
  jl 8f
  mov eax,[rip+curx]
@@ -3489,17 +3531,14 @@ PROC set_cursor
  test eax,eax
  jnz 8f
  mov edx,32512
- cmp dword ptr [rip+space_on],0
- je 21f
- mov edx,32649
- jmp 8f
-21: mov eax,[rip+cury]
- cmp eax,[rip+barh]
- jl 8f
  cmp dword ptr [rip+npages],0
  je 8f
  cmp dword ptr [rip+mg_on],0
  jne 8f
+ mov edx,CUR_OPEN          # Space: ready to take hold
+ cmp dword ptr [rip+space_on],0
+ jne 8f
+ mov edx,32512
  mov eax,[rip+curx]
  cmp eax,[rip+viewx]
  jl 8f
@@ -3516,8 +3555,16 @@ PROC set_cursor
 41: cmp eax,M_PEN
  jb 8f
  mov edx,32515
-8: inv LoadCursorW,0,rdx
- inv SetCursor,rax
+8: mov [rip+cur_now],edx
+ mov ebx,edx
+ cmp edx,CUR_SHUT
+ ja 85f
+ inv hand_cur,rdx
+ test rax,rax
+ jnz 86f
+ mov ebx,32649
+85: inv LoadCursorW,0,rbx
+86: inv SetCursor,rax
  LEAVE_
 PROC on_key                # ecx = virtual key
  mov ebx,ecx

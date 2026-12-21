@@ -1052,7 +1052,7 @@ PROC sel_cursor
  jne 9f
  cmp dword ptr [rip+space_on],0
  je 2f
- mov eax,32649             # Space: the hand
+ xor eax,eax               # Space: the hand
  LEAVE_
 2: inv sel_handle,"dword ptr [rip+curx]","dword ptr [rip+cury]"
  test eax,eax
