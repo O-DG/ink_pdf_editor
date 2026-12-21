@@ -830,9 +830,10 @@ PROC tp_layout
 
 # ---- open, close ------------------------------------------------------------------------
 # tp_open: ecx = tool (M_TEXT, M_PEN, M_HIGH): its options under its button
-PROC tp_open,96
+PROC tp_open,144
  LOC _wc,0
  LOC _pt,80
+ LOC _mi,88
  mov r12d,ecx
  call tp_close
  cmp dword ptr [rip+tp_cls],0
@@ -864,10 +865,37 @@ PROC tp_open,96
  mov eax,[rip+tbh]
  mov [rbp+_pt+4],eax
  inv ClientToScreen,[rip+hwnd],_pt
+ SCALE r15d,TP_W
+ mov dword ptr [rbp+_mi],40 # inside the work area of the screen the button is on
+ inv MonitorFromPoint,[rbp+_pt],2
+ inv GetMonitorInfoW,rax,_mi
+ test eax,eax
+ jz .Lto_put
+ mov eax,[rbp+_mi+28]
+ sub eax,r15d
+ cmp [rbp+_pt],eax
+ jle .Lto_l
+ mov [rbp+_pt],eax
+.Lto_l:
+ mov eax,[rbp+_mi+20]
+ cmp [rbp+_pt],eax
+ jge .Lto_b
+ mov [rbp+_pt],eax
+.Lto_b:
+ mov eax,[rbp+_mi+32]
+ sub eax,r13d
+ cmp [rbp+_pt+4],eax
+ jle .Lto_t
+ mov [rbp+_pt+4],eax
+.Lto_t:
+ mov eax,[rbp+_mi+24]
+ cmp [rbp+_pt+4],eax
+ jge .Lto_put
+ mov [rbp+_pt+4],eax
+.Lto_put:
  STR rcx,"InkToolPop"
  call u8w
  mov r14,rax
- SCALE r15d,TP_W
  inv CreateWindowExW,0x08000088,r14,0,0x80000000,"dword ptr [rbp+_pt]","dword ptr [rbp+_pt+4]",r15,r13,[rip+hwnd],0,[rip+hinst],0
  mov [rip+tp_hwnd],rax     # WS_EX_NOACTIVATE | TOOLWINDOW | TOPMOST, WS_POPUP
  test rax,rax
@@ -876,7 +904,11 @@ PROC tp_open,96
 9: call redraw
  LEAVE_
 PROC tp_close
- mov rcx,[rip+tp_hwnd]
+ mov rcx,[rip+pn_host]     # a pane: they are at the window's toolbar
+ test rcx,rcx
+ jz 2f
+ inv PostMessageW,rcx,0x801F,0,0
+2: mov rcx,[rip+tp_hwnd]
  test rcx,rcx
  jz 9f
  mov qword ptr [rip+tp_hwnd],0
@@ -886,7 +918,13 @@ PROC tp_close
 9: LEAVE_
 # tp_toggle: ecx = tool: its options open, or put away when they show
 PROC tp_toggle
- cmp ecx,[rip+tp_tool]
+ mov rax,[rip+pn_host]     # a pane: the window with the toolbar shows them
+ test rax,rax
+ jz 1f
+ mov r8d,ecx
+ inv PostMessageW,rax,0x111,r8,0
+ LEAVE_
+1: cmp ecx,[rip+tp_tool]
  jne 2f
  call tp_close
  LEAVE_
@@ -895,12 +933,14 @@ PROC tp_toggle
 # tp_outside: ecx, edx = a press in the main window: the options go, unless it is on
 #  the button of their tool (that press closes them itself)
 PROC tp_outside
+ cmp qword ptr [rip+pn_host],0
+ jne 2f
  cmp qword ptr [rip+tp_hwnd],0
  je 9f
  call bar_hit
  cmp eax,[rip+tp_tool]
  je 9f
- call tp_close
+2: call tp_close
 9: LEAVE_
 # tp_btnx: ecx = button id -> eax = its left edge in client pixels
 PROC tp_btnx

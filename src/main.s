@@ -3629,6 +3629,7 @@ PROC wndproc,0x120
  MSG 0x801C,.Lwp_pbcast
  MSG 0x801D,.Lwp_pisact
  MSG 0x801E,.Lwp_pinfo
+ MSG 0x801F,.Lwp_tpclose
  MSG 0x204,.Lwp_rdown
 .Lwp_actapp:               # another program comes forward: the tool options go
  test edi,edi
@@ -3684,6 +3685,9 @@ PROC wndproc,0x120
 .Lwp_rendered:
  call redraw
  jmp .Lwp_zero
+.Lwp_tpclose:              # from a pane: pressed there, Esc, or another tool
+ call tp_close
+ jmp .Lwp_zero
 .Lwp_update:
  inv upd_result,edi
  jmp .Lwp_zero
@@ -3691,6 +3695,13 @@ PROC wndproc,0x120
  inv edit_end,1
  jmp .Lwp_zero
 .Lwp_ldown:
+ cmp esi,0x203             # a tool's button twice: its options, whatever the first press did
+ jne .Lwp_ldown1
+ inv bar_hit,r13,r14
+ lea ecx,[rax-M_TEXT]
+ cmp ecx,2
+ jbe .Lwp_topts
+.Lwp_ldown1:
  xor eax,eax
  cmp esi,0x203
  sete al
@@ -3881,6 +3892,7 @@ PROC wndproc,0x120
  lea ecx,[rax-M_TEXT]
  cmp ecx,2
  ja .Lwp_def
+.Lwp_topts:                # eax = tool
  mov r15d,eax
  cmp eax,[rip+mode]
  je 11f

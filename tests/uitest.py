@@ -727,6 +727,33 @@ def tp_click(a,i,t=.5):
 def tp_open(a,t):                  # the options of tool t, whatever was open
     if peek(a,'mode')!=t: a.cmd(t)
     if peek(a,'tp_tool')!=t: a.cmd(t)
+def test_tooldbl():
+    print('--- tool options by double click');a=App(P('a.pdf'));hand(a,P('many.pdf'))
+    def box(): r=W.RECT();u.GetWindowRect(W.HWND(peek(a,'tp_hwnd','<Q')),C.byref(r));return r
+    def at(t):                     # a point on its button: its options open right under it
+        tp_open(a,t);p=W.POINT(0,0);u.ClientToScreen(a.h,C.byref(p));x=box().left-p.x+12;a.cmd(9,.2)
+        return x if 0<x<peek(a,'barw')-8 else None
+    def dbl(x):
+        for m in (0x201,0x202,0x203,0x202): u.PostMessageW(a.h,m,m!=0x202,a.xy(x,20))
+        time.sleep(.6);a.alive()
+    try:
+        for wide in (1,0):
+            if not wide: u.SetWindowPos(a.h,0,0,0,620,700,0x16);time.sleep(.8)
+            for t,n in ((11,'text'),(12,'pen'),(13,'highlighter')):
+                x=at(t);a.cmd(9,.2);w='' if wide else ' (narrow window)'
+                if not x: ok(not wide,'%s button is out of sight%s'%(n,w));continue
+                dbl(x);ok(peek(a,'mode')==t and peek(a,'tp_tool')==t,n+': twice on another tool'+w);a.cmd(9,.2);a.cmd(t,.2)
+                dbl(x);ok(peek(a,'tp_tool')==t,n+': twice on the tool in use'+w)
+                dbl(x);ok(peek(a,'tp_tool')==t,n+': twice while they show'+w)
+                a.click(x,20,.7);ok(peek(a,'tp_tool')==0 and peek(a,'mode')==t,n+': once more puts them away'+w)
+        u.SetWindowPos(a.h,0,0,0,1200,700,0x14);time.sleep(.8);x=at(11);u.SetWindowPos(a.h,0,u.GetSystemMetrics(0)-x-100,u.GetSystemMetrics(1)-300,1200,700,0x14);time.sleep(.8)
+        a.cmd(9,.2);tp_open(a,11);r=box();X,Y=u.GetSystemMetrics(0),u.GetSystemMetrics(1)
+        ok(0<=r.left and X-60<r.right<=X and r.bottom<=Y,'at the edge of the screen they stay on it %r'%((r.left,r.top,r.right,r.bottom,X,Y),));a.cmd(9,.2)
+        u.SetWindowPos(a.h,0,0,0,1200,800,0x14);time.sleep(.5);a.cmd(65,1);b=wait_kid(a,set())
+        dbl(at(12));ok(peek(a,'tp_tool')==12,'side by side: at the toolbar');b.click(200,300,.6);ok(peek(a,'tp_tool')==0,'a press in the pane puts them away')
+        time.sleep(.5);b.post(0x100,0x50,0,.8);ok(peek(a,'tp_tool')==12 and peek(b,'tp_tool')==0,'P in the pane: at the toolbar too')
+        b.post(0x100,0x1B,0,.8);ok(peek(a,'tp_tool')==0 and peek(b,'mode')==10,'Esc in the pane')
+    finally: a.kill()
 def test_updcard():
     print('--- update card');a=App(P('a.pdf'));hand(a,P('many.pdf'))
     try:
@@ -948,7 +975,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

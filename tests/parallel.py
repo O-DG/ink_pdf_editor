@@ -10,7 +10,7 @@ def edit(f,*p):
     for a,b in p: assert a in t,(f,a);t=t.replace(a,b)
     open(f,'w',encoding='utf-8',newline='\n').write(t)
 R=open(os.path.join(root,'tests','uitest.py'),encoding='utf-8').read();line=next(l for l in R.split('\n') if l.startswith('    test_pan();'))
-cost={'test_edit':5,'test_panes':5,'test_dock':5,'test_detach':4,'test_tools':4,'test_stamp':4,'test_tabmove':4,'test_find':3,'test_select':4,'test_merge':3}
+cost={'test_tooldbl':5,'test_edit':5,'test_panes':5,'test_dock':5,'test_detach':4,'test_tools':4,'test_stamp':4,'test_tabmove':4,'test_find':3,'test_select':4,'test_merge':3}
 P=[[0,[]] for _ in range(N)]
 for t in sorted(line.strip().split(';'),key=lambda t:-cost.get(t.split('(')[0],2)):
     p=min(P,key=lambda p:p[0]);p[0]+=cost.get(t.split('(')[0],2);p[1].append(t)
