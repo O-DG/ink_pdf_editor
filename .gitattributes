@@ -1,17 +1,1 @@
-# 셸 스크립트는 항상 LF 로 저장한다.
-#
-# Windows 에서 Git 은 기본적으로 core.autocrlf=true 로 설정되곤 하는데, 그
-# 상태에서 체크아웃하면 텍스트 파일의 LF 가 CRLF 로 바뀐다. 셸 스크립트에서는
-# 이게 치명적이다 — 첫 줄의 셔뱅(`#!/usr/bin/env bash`)에 보이지 않는 \r 이
-# 붙어 "bad interpreter: ...bash^M: no such file or directory" 로 실패한다.
-# 이 리포는 Windows 에서 작업하고 Linux 로 옮겨 실행하는 흐름을 전제하므로
-# (scripts/*.sh — scripts/*.ps1 의 리눅스/macOS 대응), 플랫폼의 autocrlf 설정과
-# 무관하게 항상 LF 를 강제한다.
-*.sh text eol=lf
-
-# PowerShell 스크립트는 반대로 CRLF 가 Windows 관례다. 인코딩 문제는 없지만
-# (PowerShell 은 LF 도 문제없이 읽는다), 대상 플랫폼에 맞춰 일관되게 둔다.
-*.ps1 text eol=crlf
-
-# Docker 빌드가 LF 원본에 대는 패치 — 체크아웃에서 CRLF 로 바뀌면 patch 가 실패한다
-python/vendor/**/*.patch text eol=lf
+* text=auto eol=lf
