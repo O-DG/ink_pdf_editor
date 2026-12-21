@@ -1,7 +1,7 @@
 # The one place that holds the version; tools/release.ps1 reads it from here.
 .macro VERSION
- .ascii "1.8.0"
+ .ascii "1.8.1"
 .endm
 .set VER_MAJOR,1
 .set VER_MINOR,8
-.set VER_PATCH,0
+.set VER_PATCH,1
