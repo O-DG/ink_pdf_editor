@@ -24,6 +24,8 @@ core::arch::global_asm!(
     include_str!("find.s"),
     include_str!("recent.s"),
     include_str!("cover.s"),
+    include_str!("lang.s"),
+    include_str!("lang_tab.s"),
     include_str!("pick.s"),
     include_str!("tool.s"),
     include_str!("hands.s"),

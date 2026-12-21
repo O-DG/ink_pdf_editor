@@ -30,6 +30,10 @@ imgexts:
 pngfilter:                 # "PNG 이미지 (*.png)"
  .short 'P','N','G',' ',0xC774,0xBBF8,0xC9C0,' ','(','*','.','p','n','g',')',0,'*','.','p','n','g',0,0
 pngext: .short 'p','n','g',0
+imgfilter_en:              # "Pictures (*.png;...)", then what it matches
+ .short 'P','i','c','t','u','r','e','s',' ','(','*','.','p','n','g',';','*','.','j','p','g',';','*','.','b','m','p',';',' ','.','.','.',')',0
+ .short '*','.','p','n','g',';','*','.','j','p','g',';','*','.','j','p','e','g',';','*','.','b','m','p',';','*','.','g','i','f',';','*','.','t','i','f',';','*','.','t','i','f','f',';','*','.','j','f','i','f',0,0
+pngfilter_en: .short 'P','N','G',' ','p','i','c','t','u','r','e',' ','(','*','.','p','n','g',')',0,'*','.','p','n','g',0,0
 stampname: .short 0x5C,'s','t','a','m','p','.','p','n','g',0
 stampdir: .short 0x5C,'s','t','a','m','p','s',0
 sl_fmt: .short 0x5C,'%','0','8','X','.','p','n','g',0
@@ -1399,9 +1403,15 @@ PROC img_dialog,160        # ecx = 0 open / 1 save as PNG, rdx = owner -> eax = 
  mov dword ptr [rbp+_ofn],152
  mov [rbp+_ofn+8],r12
  lea rax,[rip+imgfilter]
+ lea rcx,[rip+imgfilter_en]
+ cmp dword ptr [rip+lang],0
+ cmovne rax,rcx
  test ebx,ebx
  jz 2f
  lea rax,[rip+pngfilter]
+ lea rcx,[rip+pngfilter_en]
+ cmp dword ptr [rip+lang],0
+ cmovne rax,rcx
 2: mov [rbp+_ofn+24],rax
  mov dword ptr [rbp+_ofn+44],1
  lea rax,[rip+dlgpath]

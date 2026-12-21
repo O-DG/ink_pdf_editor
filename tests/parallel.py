@@ -24,6 +24,8 @@ B=[]
 for i in range(N):
     d=os.path.join(T,str(i));wipe(i)
     for x in ('src','tests'): shutil.copytree(os.path.join(root,x),os.path.join(d,x),ignore=shutil.ignore_patterns('__pycache__'))
+    os.makedirs(os.path.join(d,'tools'))
+    for x in ('gen_lang.py','lang_en.py'): shutil.copy(os.path.join(root,'tools',x),os.path.join(d,'tools'))
     shutil.copy(os.path.join(root,'build.ps1'),d);n='INK PDF part%d'%i
     edit(os.path.join(d,'src','setup.s'),(r'k_app: .asciz "Software\\INK PDF"',r'k_app: .asciz "Software\\%s"'%n))
     edit(os.path.join(d,'src','stamp.s'),("'P','D','F',0","'P','D','F',' ','p','a','r','t','%d',0"%i))

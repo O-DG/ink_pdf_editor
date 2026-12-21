@@ -27,7 +27,7 @@ _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent','RecentView','TextFont','TextFace','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
+for _n in ('PanelOn','Recent','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -49,7 +49,7 @@ def _thumbs_back():
         except OSError: pass
 atexit.register(_thumbs_back)
 def _panel_shown():                # and the tools as they are at first
-    for n in ('PanelOn','RecentView','TextFont','TextFace','PenSize','HlStyle','TextSize'):
+    for n in ('PanelOn','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize'):
         try: winreg.DeleteValue(_pk,n)
         except OSError: pass
 from PIL import Image
@@ -283,7 +283,7 @@ def test_bar():
     a.drag([(380,H),(350,H),(320,H)],hold=0,dt=.01);time.sleep(.8);ok(peek(a,'tb_scroll')==over,'flick slides on and stops at the end')
     a.wheel(120*20,x=200,y=H);ok(peek(a,'tb_scroll')==0,'wheel over the bar slides it back')
     y=peek(a,'scrolly');a.wheel(-120,x=300,y=400);ok(peek(a,'scrolly')>y,'wheel below the bar still scrolls the page')
-    a.wheel(-120*20,x=200,y=H);z=peek(a,'zoom','<d');a.click(peek(a,'clientw')-int(64*sc),H,1)   # fit, left of the update button
+    a.wheel(-120*20,x=200,y=H);z=peek(a,'zoom','<d');a.click(peek(a,'clientw')-int(98*sc),H,1)   # fit, left of the update and language buttons
     ok(peek(a,'zoom','<d')!=z,'a tap on the slid bar hits the button shown there')
     resize(a,int(1400*sc));ok(peek(a,'tb_compact')==0 and peek(a,'tb_scroll')==0,'wide again: full bar, no slide')
     a.kill()
@@ -733,6 +733,31 @@ def test_covers():
             else:
                 try: winreg.DeleteValue(key,n)
                 except OSError: pass
+def test_lang():
+    """Korean or English on the screen: the button's menu, the commands, what is kept, and that nothing is left without English"""
+    print('--- language');import numpy as np;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
+    def kept():
+        try: return winreg.QueryValueEx(key,'Lang')[0]
+        except OSError: return None
+    r=subprocess.run([sys.executable,os.path.join(ROOT,'tools','gen_lang.py'),'--check'],capture_output=True,text=True)
+    ok(r.returncode==0,'every Korean text of the program has its English: '+(r.stdout.strip().split('\n')[0] if r.returncode else r.stdout.strip()))
+    xs=[]
+    try:
+        winreg.SetValueEx(key,'Lang',0,winreg.REG_DWORD,0)
+        a=App(P('a.pdf'),panel=False);xs.append(a);time.sleep(.5);ok(peek(a,'lang')==0,'Korean when it was chosen')
+        bar=lambda: np.array(a.shot())[:54,:1000,:3].astype(int)
+        ko=bar();a.cmd(92);time.sleep(.5);en=bar()
+        ok(peek(a,'lang')==1 and kept()==1,'command 92 turns it to English, kept')
+        ok(int((abs(ko-en).sum(axis=2)>60).sum())>600,'and the toolbar reads in English')
+        a.cmd(91);time.sleep(.5);ok(peek(a,'lang')==0 and kept()==0 and (abs(ko-bar()).sum()==0),'command 91 brings the Korean back as it was')
+        a.cmd(92);a.kill();b=App(P('a.pdf'),panel=False);xs.append(b);time.sleep(.5)
+        ok(peek(b,'lang')==1,'the choice is there at the next start')
+        s=b.dpi/96;b.click(int(863*s),int(20*s),.8);u.GetClassNameW
+        w=u.FindWindowW(C.c_wchar_p('#32768'),None);ok(w!=0,'the language button opens a menu of the two languages')
+        b.post(0x100,0x1B,0,.3);b.kill()
+    finally:
+        for x in xs: x.kill()
+        winreg.SetValueEx(key,'Lang',0,winreg.REG_DWORD,0)
 def clip_text():                   # the clipboard's text, None when it holds something else
     u.OpenClipboard(None)
     try:
@@ -1084,7 +1109,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

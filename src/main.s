@@ -34,6 +34,7 @@ PROC start,128
  inv CoInitializeEx,0,2
  inv GetModuleHandleW,0
  mov [rip+hinst],rax
+ call lang_init
  inv GetCommandLineW       # setup or removal instead of the viewer?
  lea rdx,[rbp+_wc]
  inv CommandLineToArgvW,rax,rdx
@@ -173,6 +174,8 @@ PROC start,128
 
 # ---- small helpers ---------------------------------------------------------------
 PROC u8w                   # rcx = UTF-8 asciz -> rax = UTF-16 in a ring of 8 buffers
+ call tr                   # English when that is chosen
+ mov rcx,rax
  mov eax,[rip+ringpos]
  inc eax
  and eax,7
@@ -1590,6 +1593,16 @@ PROC command               # ecx = id
 2: cmp ebx,70
  jne 2f
  call upd_command
+ jmp 9f
+2: cmp ebx,90               # the language of the screen
+ jne 2f
+ call lang_menu
+ jmp 9f
+2: lea eax,[rbx-91]         # 91 Korean, 92 English
+ cmp eax,1
+ ja 2f
+ mov ecx,eax
+ call lang_set
  jmp 9f
 2: cmp ebx,63               # Enter, F2: the chosen line opens for editing
  je 23f

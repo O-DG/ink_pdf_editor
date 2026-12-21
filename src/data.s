@@ -186,6 +186,7 @@ buttons:
  BTN 32,42,0xE9A6,"맞춤"
  BTN 0,11,0,""
  BTN 70,54,0xE896,"업데이트"
+ BTN 90,54,0xE774,"언어"
  BTN 0xFFFF,0,0,""
  .p2align 5
 # toolbar tips: id, title with its shortcut, what it does
@@ -266,6 +267,9 @@ tips:
  .short 70
  .asciz "업데이트"
  .asciz "새 버전이 있는지 확인하고 설치합니다."
+ .short 90
+ .asciz "언어 설정"
+ .asciz "화면에 보이는 글을 한국어와 영어 중에서 고릅니다."
  .short 0xFFFF
 keymap:                    # key | 0x100 ctrl | 0x200 shift, command
  .short 0x14F,1, 0x153,2, 0x353,3, 0x15A,20, 0x159,21, 0x35A,21
