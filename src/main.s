@@ -3667,6 +3667,10 @@ PROC wndproc,0x120
  MSG 0x20E,.Lwp_hwheel
  MSG 0x1D,.Lwp_fontchg
  MSG 0x100,.Lwp_key
+ MSG 0x102,.Lwp_char
+ MSG 0x10D,.Lwp_imes
+ MSG 0x10E,.Lwp_imee
+ MSG 0x10F,.Lwp_imec
  MSG 0x101,.Lwp_keyup
  MSG 8,.Lwp_nofocus
  MSG 7,.Lwp_focus
@@ -3839,7 +3843,11 @@ PROC wndproc,0x120
  call on_wheel
  jmp .Lwp_zero
 .Lwp_key:
- cmp edi,0x20              # Space: the hand while it is held
+ cmp dword ptr [rip+tp_fld],0 # a field of the tool options has the keys
+ je 1f
+ inv tp_key,rdi
+ jmp .Lwp_zero
+1: cmp edi,0x20            # Space: the hand while it is held
  jne 2f
  cmp dword ptr [rip+space_on],0
  jne .Lwp_zero
@@ -3851,6 +3859,25 @@ PROC wndproc,0x120
  jmp .Lwp_zero
 2: inv on_key,edi
  jmp .Lwp_zero
+.Lwp_char:                 # a letter for the field of the tool options
+ cmp dword ptr [rip+tp_fld],0
+ je .Lwp_def
+ inv tp_char,rdi
+ jmp .Lwp_zero
+.Lwp_imes:                 # the input method: its own window is not wanted, the field shows the letters
+ cmp dword ptr [rip+tp_fld],0
+ je .Lwp_def
+ jmp .Lwp_zero
+.Lwp_imee:
+ cmp dword ptr [rip+tp_fld],0
+ je .Lwp_def
+ mov dword ptr [rip+tp_clen],0
+ jmp .Lwp_zero
+.Lwp_imec:
+ cmp dword ptr [rip+tp_fld],0
+ je .Lwp_def
+ inv tp_ime,r12
+ jmp .Lwp_zero
 .Lwp_keyup:
  cmp edi,0x20
  jne .Lwp_def
@@ -3859,6 +3886,8 @@ PROC wndproc,0x120
  call set_cursor
  jmp .Lwp_def
 .Lwp_focus:                # the keys: to the pane the toolbar works on, or the open editor
+ cmp dword ptr [rip+tp_fld],0 # (unless a field of the tool options has them)
+ jne .Lwp_zero
  cmp qword ptr [rip+pn_host],0
  jne 3f
  cmp dword ptr [rip+pn_n],1

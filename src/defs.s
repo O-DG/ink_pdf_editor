@@ -217,6 +217,8 @@ k_\k: .asciz "\k"
  .byte \d,\e,\f,\g,\h,\i,\j,\k
 .endm
 # tool.s
+.set TP_SIZEMIN,4        # the size of the text that can be written in the options
+.set TP_SIZEMAX,200
 .set TP_KEEP,700           # ms after opening in which another press on the button leaves the options open
 # cover.s: the first page kept for the list on the empty window
 .set COVERW,240            # pixels wide

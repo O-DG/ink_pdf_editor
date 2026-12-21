@@ -1279,199 +1279,206 @@ tr_tab:
 .Ltr181e:
 .Ltr182:
  .long 0,.Ltr182e-.Ltr182,.Ltr182n-.Ltr182
- .asciz "형광"
+ .asciz "글꼴 검색"
 .Ltr182n:
- .asciz "Marker"
+ .asciz "Search fonts"
  .p2align 2
 .Ltr182e:
 .Ltr183:
  .long 0,.Ltr183e-.Ltr183,.Ltr183n-.Ltr183
- .asciz "밑줄"
+ .asciz "형광"
 .Ltr183n:
- .asciz "Underline"
+ .asciz "Marker"
  .p2align 2
 .Ltr183e:
 .Ltr184:
  .long 0,.Ltr184e-.Ltr184,.Ltr184n-.Ltr184
- .asciz "취소선"
+ .asciz "밑줄"
 .Ltr184n:
- .asciz "Strike"
+ .asciz "Underline"
  .p2align 2
 .Ltr184e:
 .Ltr185:
  .long 0,.Ltr185e-.Ltr185,.Ltr185n-.Ltr185
- .asciz "글꼴"
+ .asciz "취소선"
 .Ltr185n:
- .asciz "Font"
+ .asciz "Strike"
  .p2align 2
 .Ltr185e:
 .Ltr186:
  .long 0,.Ltr186e-.Ltr186,.Ltr186n-.Ltr186
- .asciz "글자 크기"
+ .asciz "글꼴"
 .Ltr186n:
- .asciz "Text size"
+ .asciz "Font"
  .p2align 2
 .Ltr186e:
 .Ltr187:
  .long 0,.Ltr187e-.Ltr187,.Ltr187n-.Ltr187
- .asciz "글자 모양"
+ .asciz "글자 크기"
 .Ltr187n:
- .asciz "Text style"
+ .asciz "Text size"
  .p2align 2
 .Ltr187e:
 .Ltr188:
  .long 0,.Ltr188e-.Ltr188,.Ltr188n-.Ltr188
- .asciz "굵기"
+ .asciz "글자 모양"
 .Ltr188n:
- .asciz "Thickness"
+ .asciz "Text style"
  .p2align 2
 .Ltr188e:
 .Ltr189:
  .long 0,.Ltr189e-.Ltr189,.Ltr189n-.Ltr189
- .asciz "모양"
+ .asciz "굵기"
 .Ltr189n:
- .asciz "Shape"
+ .asciz "Thickness"
  .p2align 2
 .Ltr189e:
 .Ltr190:
  .long 0,.Ltr190e-.Ltr190,.Ltr190n-.Ltr190
- .asciz "도구의 색"
+ .asciz "모양"
 .Ltr190n:
- .asciz "Tool colour"
+ .asciz "Shape"
  .p2align 2
 .Ltr190e:
 .Ltr191:
  .long 0,.Ltr191e-.Ltr191,.Ltr191n-.Ltr191
- .asciz "기본 색"
+ .asciz "도구의 색"
 .Ltr191n:
- .asciz "Basic colours"
+ .asciz "Tool colour"
  .p2align 2
 .Ltr191e:
 .Ltr192:
  .long 0,.Ltr192e-.Ltr192,.Ltr192n-.Ltr192
- .asciz "최근에 쓴 색"
+ .asciz "기본 색"
 .Ltr192n:
- .asciz "Recent colours"
+ .asciz "Basic colours"
  .p2align 2
 .Ltr192e:
 .Ltr193:
  .long 0,.Ltr193e-.Ltr193,.Ltr193n-.Ltr193
- .asciz "다른 색..."
+ .asciz "최근에 쓴 색"
 .Ltr193n:
- .asciz "More colours..."
+ .asciz "Recent colours"
  .p2align 2
 .Ltr193e:
 .Ltr194:
  .long 0,.Ltr194e-.Ltr194,.Ltr194n-.Ltr194
- .asciz "새 버전을 확인하는 중"
+ .asciz "다른 색..."
 .Ltr194n:
- .asciz "Checking for a new version"
+ .asciz "More colours..."
  .p2align 2
 .Ltr194e:
 .Ltr195:
  .long 0,.Ltr195e-.Ltr195,.Ltr195n-.Ltr195
- .asciz "최신 버전을 사용하고 있습니다"
+ .asciz "새 버전을 확인하는 중"
 .Ltr195n:
- .asciz "You are using the latest version"
+ .asciz "Checking for a new version"
  .p2align 2
 .Ltr195e:
 .Ltr196:
  .long 0,.Ltr196e-.Ltr196,.Ltr196n-.Ltr196
- .asciz "새 버전 %s 업데이트가 있습니다"
+ .asciz "최신 버전을 사용하고 있습니다"
 .Ltr196n:
- .asciz "Version %s is available"
+ .asciz "You are using the latest version"
  .p2align 2
 .Ltr196e:
 .Ltr197:
  .long 0,.Ltr197e-.Ltr197,.Ltr197n-.Ltr197
- .asciz "새 버전 %s 받는 중"
+ .asciz "새 버전 %s 업데이트가 있습니다"
 .Ltr197n:
- .asciz "Downloading version %s"
+ .asciz "Version %s is available"
  .p2align 2
 .Ltr197e:
 .Ltr198:
  .long 0,.Ltr198e-.Ltr198,.Ltr198n-.Ltr198
- .asciz "%s 버전으로 업데이트했습니다"
+ .asciz "새 버전 %s 받는 중"
 .Ltr198n:
- .asciz "Updated to version %s"
+ .asciz "Downloading version %s"
  .p2align 2
 .Ltr198e:
 .Ltr199:
  .long 0,.Ltr199e-.Ltr199,.Ltr199n-.Ltr199
- .asciz "새 버전을 확인하지 못했습니다"
+ .asciz "%s 버전으로 업데이트했습니다"
 .Ltr199n:
- .asciz "Could not check for a new version"
+ .asciz "Updated to version %s"
  .p2align 2
 .Ltr199e:
 .Ltr200:
  .long 0,.Ltr200e-.Ltr200,.Ltr200n-.Ltr200
- .asciz "프로그램 파일을 바꾸지 못했습니다"
+ .asciz "새 버전을 확인하지 못했습니다"
 .Ltr200n:
- .asciz "Could not replace the program file"
+ .asciz "Could not check for a new version"
  .p2align 2
 .Ltr200e:
 .Ltr201:
  .long 0,.Ltr201e-.Ltr201,.Ltr201n-.Ltr201
- .asciz "업데이트를 받지 못했습니다"
+ .asciz "프로그램 파일을 바꾸지 못했습니다"
 .Ltr201n:
- .asciz "Could not download the update"
+ .asciz "Could not replace the program file"
  .p2align 2
 .Ltr201e:
 .Ltr202:
  .long 0,.Ltr202e-.Ltr202,.Ltr202n-.Ltr202
- .asciz "현재 버전 %s"
+ .asciz "업데이트를 받지 못했습니다"
 .Ltr202n:
- .asciz "Current version %s"
+ .asciz "Could not download the update"
  .p2align 2
 .Ltr202e:
 .Ltr203:
  .long 0,.Ltr203e-.Ltr203,.Ltr203n-.Ltr203
- .asciz "다시 시작하면 새 버전으로 열립니다."
+ .asciz "현재 버전 %s"
 .Ltr203n:
- .asciz "It opens as the new version after a restart."
+ .asciz "Current version %s"
  .p2align 2
 .Ltr203e:
 .Ltr204:
  .long 0,.Ltr204e-.Ltr204,.Ltr204n-.Ltr204
- .asciz "인터넷 연결을 확인하고 다시 시도하세요."
+ .asciz "다시 시작하면 새 버전으로 열립니다."
 .Ltr204n:
- .asciz "Check your internet connection and try again."
+ .asciz "It opens as the new version after a restart."
  .p2align 2
 .Ltr204e:
 .Ltr205:
  .long 0,.Ltr205e-.Ltr205,.Ltr205n-.Ltr205
- .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
+ .asciz "인터넷 연결을 확인하고 다시 시도하세요."
 .Ltr205n:
- .asciz "Close the other INK PDF windows and try again."
+ .asciz "Check your internet connection and try again."
  .p2align 2
 .Ltr205e:
 .Ltr206:
  .long 0,.Ltr206e-.Ltr206,.Ltr206n-.Ltr206
- .asciz "지금 업데이트"
+ .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
 .Ltr206n:
- .asciz "Update now"
+ .asciz "Close the other INK PDF windows and try again."
  .p2align 2
 .Ltr206e:
 .Ltr207:
  .long 0,.Ltr207e-.Ltr207,.Ltr207n-.Ltr207
- .asciz "나중에"
+ .asciz "지금 업데이트"
 .Ltr207n:
- .asciz "Later"
+ .asciz "Update now"
  .p2align 2
 .Ltr207e:
 .Ltr208:
  .long 0,.Ltr208e-.Ltr208,.Ltr208n-.Ltr208
- .asciz "지금 다시 시작"
+ .asciz "나중에"
 .Ltr208n:
- .asciz "Restart now"
+ .asciz "Later"
  .p2align 2
 .Ltr208e:
 .Ltr209:
  .long 0,.Ltr209e-.Ltr209,.Ltr209n-.Ltr209
- .asciz "다시 시도"
+ .asciz "지금 다시 시작"
 .Ltr209n:
- .asciz "Try again"
+ .asciz "Restart now"
  .p2align 2
 .Ltr209e:
+.Ltr210:
+ .long 0,.Ltr210e-.Ltr210,.Ltr210n-.Ltr210
+ .asciz "다시 시도"
+.Ltr210n:
+ .asciz "Try again"
+ .p2align 2
+.Ltr210e:
  .long 0,0,0
 .text

@@ -974,6 +974,34 @@ def test_tools():
             ok(winreg.QueryValueEx(_pk,'TextFont')[0]==8 and v.decode('utf-16le').split('\0')[0]==nm,'the installed font is kept for the next start')
     finally: a.kill()
 
+def test_fontfind():
+    print('--- font search, size typed');a=App(P('a.pdf'));a.cmd(60)
+    try:
+        a.cmd(11);a.cmd(11);tot0=peek(a,'fl_tot');ok(peek(a,'tp_tool')==11 and tot0>8,'text options: %d fonts'%tot0)
+        tp_click(a,6);ok(peek(a,'tp_fld')==1,'the search box takes the keys')
+        for ch in 'ARIAL': a.post(0x102,ord(ch),0,.05)
+        time.sleep(.3);t=peek(a,'fl_tot');ok(peek(a,'tp_flen')==5 and 1<=t<tot0,'letters narrow the list (%d of %d)'%(t,tot0))
+        a.post(0x100,8,0,.2);a.post(0x100,8,0,.2);ok(peek(a,'tp_flen')==3 and peek(a,'fl_tot')>=t,'Backspace widens it again')
+        a.post(0x100,0x2E,0,.2);ok(peek(a,'tp_flen')==0 and peek(a,'fl_tot')==tot0,'Delete clears the search')
+        for ch in 'qzqzqz': a.post(0x102,ord(ch),0,.03)
+        time.sleep(.2);ok(peek(a,'fl_tot')==0,'nothing fits: an empty list')
+        a.post(0x100,0x1B,0,.3);ok(peek(a,'tp_fld')==0 and peek(a,'fl_tot')==tot0 and peek(a,'tp_hwnd','<Q')!=0,'Esc: the search is left, the list whole, the options stay')
+        tp_click(a,2);ok(peek(a,'tp_fld')==2 and peek(a,'tp_sel')==1,'the size box takes the keys, its number taken whole')
+        for ch in '36': a.post(0x102,ord(ch),0,.05)
+        a.post(0x100,0x0D,0,.4);ok(peek(a,'textsize')==36 and peek(a,'tp_fld')==0,'36 written, Enter: the size is 36')
+        tp_click(a,2)
+        for ch in 'a9x9': a.post(0x102,ord(ch),0,.03)
+        a.post(0x100,0x0D,0,.4);ok(peek(a,'textsize')==99,'only digits count (99)')
+        tp_click(a,2)
+        for ch in '999': a.post(0x102,ord(ch),0,.03)
+        a.post(0x100,0x0D,0,.4);ok(peek(a,'textsize')==200,'too big: the largest (200)')
+        tp_click(a,2)
+        for ch in '1': a.post(0x102,ord(ch),0,.03)
+        a.post(0x100,0x0D,0,.4);ok(peek(a,'textsize')==4,'too small: the smallest (4)')
+        tp_click(a,2);a.post(0x102,ord('7'),0,.05);a.post(0x100,0x1B,0,.3);ok(peek(a,'textsize')==4,'Esc: what was written is dropped')
+        tp_click(a,2);a.post(0x102,ord('5'),0,.05);tp_click(a,505);ok(peek(a,'textsize')==24 and peek(a,'tp_fld')==0,'a click on another item: that is chosen')
+    finally: a.kill()
+
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
     try: old=winreg.QueryValueEx(key,'PanelOn')
@@ -1131,7 +1159,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

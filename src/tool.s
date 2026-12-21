@@ -71,6 +71,17 @@ tp_cls: .long 0
 tp_hwnd: .quad 0
 tp_t0: .long 0             # when it opened (ms)
 tp_away: .long 0           # times in a row another program was seen in front
+ .globl tp_fld,tp_flen,tp_slen,fl_srcn
+tp_fld: .long 0            # a field of the options takes the keys: 0 none, 1 the search of the fonts, 2 the size
+tp_sel: .long 0            # the size shown is taken whole: the first digit replaces it
+tp_flen: .long 0           # letters in the search
+tp_slen: .long 0           # digits in the size
+tp_clen: .long 0           # letters of the input method still being composed
+fl_srcn: .long 0           # rows of fl_src: all the fonts; fl_list holds those that fit the search
+ .p2align 4
+tp_find: .fill 40,2,0
+tp_sbuf: .fill 8,2,0
+tp_comp: .fill 20,2,0
  .p2align 4
 tx_fname: .fill 32,2,0     # UTF-16 face of the installed font chosen
 .bss
@@ -79,6 +90,7 @@ tp_it: .skip TP_MAXIT*32   # id, x0, y0, x1, y1, -, text
 fl_names: .skip FL_MAX*64  # the installed fonts, UTF-16 faces, sorted
 fl_tmp: .skip 64
 fl_list: .skip (NFONT+FL_MAX)*4 # the rows: font_face index, or NFONT + installed
+fl_src: .skip (NFONT+FL_MAX)*4  # all of them, before the search
 fl_pdf: .skip 64
 .text
 
@@ -534,7 +546,7 @@ PROC tp_fonts,64
  mov [rip+tp_avail],r13d
  inv DeleteDC,r12
  call fl_init              # the rows: those offered first that are here, then the installed
- lea rdx,[rip+fl_list]
+ lea rdx,[rip+fl_src]
  xor eax,eax
  xor ecx,ecx
 .Ltf_b:
@@ -556,7 +568,72 @@ PROC tp_fonts,64
  inc ecx
  jmp .Ltf_i
 .Ltf_id:
- mov [rip+fl_tot],eax
+ mov [rip+fl_srcn],eax
+ call fl_filter
+ LEAVE_
+# fl_has: rcx = a face (UTF-16) -> eax = 1 when the search is in it (letters of any case)
+fl_has:
+ lea r8,[rip+tp_find]
+ mov r9d,[rip+tp_flen]
+.Lfh_pos:
+ xor r10d,r10d
+.Lfh_cmp:
+ cmp r10d,r9d
+ jae .Lfh_yes
+ movzx eax,word ptr [rcx+r10*2]
+ test eax,eax
+ jz .Lfh_no
+ movzx edx,word ptr [r8+r10*2]
+ lea r11d,[rax-65]
+ cmp r11d,25
+ ja 1f
+ add eax,32
+1: lea r11d,[rdx-65]
+ cmp r11d,25
+ ja 2f
+ add edx,32
+2: cmp eax,edx
+ jne .Lfh_next
+ inc r10d
+ jmp .Lfh_cmp
+.Lfh_next:
+ add rcx,2
+ jmp .Lfh_pos
+.Lfh_yes:
+ mov eax,1
+ ret
+.Lfh_no:
+ xor eax,eax
+ ret
+# fl_filter: the rows of the list: the fonts that have the search in them -> fl_list, fl_tot
+PROC fl_filter
+ xor ebx,ebx
+ xor r12d,r12d
+.Lff_n:
+ cmp ebx,[rip+fl_srcn]
+ jae .Lff_done
+ lea rcx,[rip+fl_src]
+ mov r13d,[rcx+rbx*4]
+ cmp dword ptr [rip+tp_flen],0
+ je .Lff_add
+ mov eax,r13d
+ call fl_face
+ mov rcx,rax
+ call fl_has
+ test eax,eax
+ jz .Lff_skip
+.Lff_add:
+ lea rcx,[rip+fl_list]
+ mov [rcx+r12*4],r13d
+ inc r12d
+.Lff_skip:
+ inc ebx
+ jmp .Lff_n
+.Lff_done:
+ mov [rip+fl_tot],r12d
+ mov dword ptr [rip+tp_fs],0
+ cmp dword ptr [rip+tp_flen],0
+ jne .Ltf_end              # a search: from the top
  xor ebx,ebx               # the chosen one in sight
 .Ltf_s:
  cmp ebx,[rip+fl_tot]
@@ -657,6 +734,18 @@ PROC tp_layout
  cmp dword ptr [rip+tp_tool],M_TEXT
  jne 3f
  TPLABEL "글꼴"
+ SCALE eax,26              # the search
+ mov [rip+tp_rh],eax
+ mov ecx,6
+ mov edx,[rip+tp_pad]
+ mov r8d,[rip+tp_wpx]
+ sub r8d,edx
+ sub r8d,edx
+ xor r9d,r9d
+ call tp_put
+ add r13d,[rip+tp_rh]
+ SCALE eax,4
+ add r13d,eax
  mov r14d,r13d             # the list: a frame, rows, and the arrows beside them
  SCALE eax,FL_VIS*24
  add eax,2
@@ -838,6 +927,7 @@ PROC tp_open,144
  LOC _mi,88
  mov r12d,ecx
  call tp_close
+ mov dword ptr [rip+tp_flen],0 # no search yet
  cmp dword ptr [rip+tp_cls],0
  jne 2f
  mov dword ptr [rip+tp_cls],1
@@ -908,6 +998,7 @@ PROC tp_open,144
 9: call redraw
  LEAVE_
 PROC tp_close
+ call tp_fend
  mov rcx,[rip+pn_host]     # a pane: they are at the window's toolbar
  test rcx,rcx
  jz 2f
@@ -1080,7 +1171,12 @@ tp_at:
  js 8f
  mov eax,[r10]
  cmp eax,10
- jb 3f
+ jae .Lta_hit
+ cmp eax,6                 # the search and the size of the text take presses too
+ je .Lta_hit
+ cmp eax,2
+ jne 3f
+.Lta_hit:
  cmp ecx,[r10+4]
  jl 3f
  cmp ecx,[r10+12]
@@ -1095,6 +1191,183 @@ tp_at:
 8: xor eax,eax
  ret
 
+# ---- the fields: the search of the fonts, the size of the text ----------------------------
+# The window keeps the focus away from the options (an open editor goes on typing), so a field
+#  is typed into through the main window, which then gets the keys and the input method.
+# tp_fbegin: ecx = 1 search, 2 size
+PROC tp_fbegin
+ call tp_fend              # the other one, if it was
+ mov [rip+tp_fld],ecx
+ mov dword ptr [rip+tp_clen],0
+ cmp ecx,2
+ jne 1f
+ STR rcx,"%u"
+ call u8w
+ inv wsprintfW,+tp_sbuf,rax,"dword ptr [rip+textsize]"
+ inv lstrlenW,+tp_sbuf
+ mov [rip+tp_slen],eax
+ mov dword ptr [rip+tp_sel],1
+1: inv ImmAssociateContextEx,[rip+hwnd],0,0x10 # the input method (Korean letters) is wanted now
+ inv SetFocus,[rip+hwnd]
+ mov rcx,[rip+tp_hwnd]
+ test rcx,rcx
+ jz 9f
+ inv InvalidateRect,rcx,0,0
+9: LEAVE_
+# tp_fend: the field is left: a size written is taken
+PROC tp_fend
+ mov ebx,[rip+tp_fld]
+ test ebx,ebx
+ jz 9f
+ mov dword ptr [rip+tp_fld],0
+ mov dword ptr [rip+tp_clen],0
+ inv ImmAssociateContext,[rip+hwnd],0
+ cmp ebx,2
+ jne 3f
+ mov ecx,[rip+tp_slen]
+ test ecx,ecx
+ jz 3f
+ lea rsi,[rip+tp_sbuf]
+ xor eax,eax
+2: movzx edx,word ptr [rsi]
+ sub edx,'0'
+ lea eax,[rax+rax*4]
+ lea eax,[rdx+rax*2]
+ add rsi,2
+ dec ecx
+ jnz 2b
+ mov ecx,TP_SIZEMIN        # in the range that makes sense
+ cmp eax,ecx
+ cmovl eax,ecx
+ mov ecx,TP_SIZEMAX
+ cmp eax,ecx
+ cmovg eax,ecx
+ mov [rip+textsize],eax
+ call tp_save
+ call redraw
+3: mov rcx,[rip+tp_hwnd]
+ test rcx,rcx
+ jz 4f
+ inv InvalidateRect,rcx,0,0
+4: inv SetFocus,[rip+hwnd]  # the keys go where they were (an open editor, a pane)
+9: LEAVE_
+# tp_char: ecx = a letter typed in the field
+PROC tp_char
+ mov ebx,ecx
+ cmp ebx,32
+ jb 9f
+ cmp ebx,127
+ je 9f
+ cmp dword ptr [rip+tp_fld],2
+ je 5f
+ mov eax,[rip+tp_flen]    # the search
+ cmp eax,31
+ jae 9f
+ lea rcx,[rip+tp_find]
+ mov [rcx+rax*2],bx
+ inc dword ptr [rip+tp_flen]
+ call fl_filter
+ jmp 8f
+5: lea eax,[rbx-'0']       # the size: digits only
+ cmp eax,9
+ ja 9f
+ cmp dword ptr [rip+tp_sel],0
+ je 51f
+ mov dword ptr [rip+tp_sel],0
+ mov dword ptr [rip+tp_slen],0
+51: mov eax,[rip+tp_slen]
+ cmp eax,3
+ jae 9f
+ lea rcx,[rip+tp_sbuf]
+ mov [rcx+rax*2],bx
+ inc dword ptr [rip+tp_slen]
+8: mov rcx,[rip+tp_hwnd]
+ test rcx,rcx
+ jz 9f
+ inv InvalidateRect,rcx,0,0
+9: LEAVE_
+# tp_key: ecx = a key pressed while a field has the keys (all of them are taken)
+PROC tp_key
+ mov ebx,ecx
+ cmp ebx,0x1B              # Esc: left as it was
+ jne 2f
+ cmp dword ptr [rip+tp_fld],2
+ jne 11f
+ mov dword ptr [rip+tp_slen],0 # nothing written: nothing taken
+ jmp 12f
+11: mov dword ptr [rip+tp_flen],0
+ call fl_filter
+12: call tp_fend
+ LEAVE_
+2: cmp ebx,0x0D            # Enter: taken
+ jne 3f
+ call tp_fend
+ LEAVE_
+3: cmp ebx,8               # Backspace
+ jne 4f
+ cmp dword ptr [rip+tp_clen],0 # (letters still being composed: the input method takes it)
+ jne 9f
+ cmp dword ptr [rip+tp_fld],2
+ jne 31f
+ mov dword ptr [rip+tp_sel],0
+ cmp dword ptr [rip+tp_slen],0
+ je 9f
+ dec dword ptr [rip+tp_slen]
+ jmp 8f
+31: cmp dword ptr [rip+tp_flen],0
+ je 9f
+ dec dword ptr [rip+tp_flen]
+ call fl_filter
+ jmp 8f
+4: cmp ebx,0x2E            # Delete: all of it
+ jne 9f
+ cmp dword ptr [rip+tp_fld],2
+ jne 41f
+ mov dword ptr [rip+tp_slen],0
+ mov dword ptr [rip+tp_sel],0
+ jmp 8f
+41: mov dword ptr [rip+tp_flen],0
+ call fl_filter
+8: mov rcx,[rip+tp_hwnd]
+ test rcx,rcx
+ jz 9f
+ inv InvalidateRect,rcx,0,0
+9: LEAVE_
+# tp_ime: rcx = lParam of WM_IME_COMPOSITION: what is finished is typed, what is not is shown
+PROC tp_ime,128
+ LOC _b,0                  # 64 bytes
+ mov r12,rcx
+ inv ImmGetContext,[rip+hwnd]
+ mov r13,rax
+ test rax,rax
+ jz 9f
+ test r12d,0x800           # GCS_RESULTSTR
+ jz 2f
+ inv ImmGetCompositionStringW,r13,0x800,_b,60
+ mov r14d,eax
+ shr r14d,1
+ xor ebx,ebx
+1: cmp ebx,r14d
+ jae 2f
+ movzx ecx,word ptr [rbp+_b+rbx*2]
+ call tp_char
+ inc ebx
+ jmp 1b
+2: mov dword ptr [rip+tp_clen],0
+ test r12d,8               # GCS_COMPSTR
+ jz 3f
+ inv ImmGetCompositionStringW,r13,8,+tp_comp,30
+ shr eax,1
+ cmp eax,0
+ jl 3f
+ mov [rip+tp_clen],eax
+3: inv ImmReleaseContext,[rip+hwnd],r13
+ mov rcx,[rip+tp_hwnd]
+ test rcx,rcx
+ jz 9f
+ inv InvalidateRect,rcx,0,0
+9: LEAVE_
+
 # ---- choosing -----------------------------------------------------------------------------
 # tp_cur: -> rdx = the four colours of the tool shown
 tp_cur:
@@ -1105,6 +1378,19 @@ tp_cur:
 2: ret
 PROC tp_do                 # ecx = id pressed
  mov ebx,ecx
+ cmp ebx,6                 # the search of the fonts: it takes the keys
+ jne 01f
+ mov ecx,1
+ call tp_fbegin
+ LEAVE_
+01: cmp ebx,2              # the size of the text: so does it (the one of the pen is only shown)
+ jne 02f
+ cmp dword ptr [rip+tp_tool],M_TEXT
+ jne 02f
+ mov ecx,2
+ call tp_fbegin
+ LEAVE_
+02: call tp_fend           # a press on anything else: what was written is taken
  lea eax,[rbx-100]         # the tool's colours: one is chosen
  cmp eax,3
  ja 2f
@@ -1236,12 +1522,13 @@ PROC tp_do                 # ecx = id pressed
 9: LEAVE_
 
 # ---- drawing ------------------------------------------------------------------------------
-PROC tp_paint,112          # rcx = dc
+PROC tp_paint,240          # rcx = dc
  LOC _rc,0
  LOC _r2,16
  LOC _ch,32
  LOC _f,40
  LOC _w,48
+ LOC _t,112                # 48 letters
  mov r12,rcx
  inv GetClientRect,[rip+tp_hwnd],_rc
  inv fill,r12,_rc,0xC8C0B8
@@ -1271,9 +1558,19 @@ PROC tp_paint,112          # rcx = dc
  add r15,32
  jmp .Ltp_next
 9: LEAVE_
+.Ltp_box:                # esi = the colour of the frame: a white box
+ inv fill,r12,_rc,rsi
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ inv fill,r12,_rc,0xFFFFFF
+ ret
 .Ltp_item:                 # ebx = id, _rc = its box, r15 = item
  push rbx
  sub rsp,48
+ cmp ebx,6
+ je .Ltp_sbox
  cmp ebx,4
  je .Ltp_lbox
  cmp ebx,5
@@ -1290,7 +1587,7 @@ PROC tp_paint,112          # rcx = dc
  mov esi,[rip+textsize]
  STR rcx,"%upt"
  cmp ebx,2
- je 21f
+ je .Ltp_size
  mov eax,[rip+pen_sz]      # pen: tenths
  xor edx,edx
  mov ecx,10
@@ -1517,6 +1814,105 @@ PROC tp_paint,112          # rcx = dc
  mov rcx,[r15+24]
  call u8w
  inv DrawTextW,r12,rax,~0,_rc,0x25
+ jmp .Ltp_done
+.Ltp_sbox:                 # the search of the fonts
+ sub rsp,48
+ mov esi,0xC8C0B8
+ cmp dword ptr [rip+tp_fld],1
+ jne 1f
+ mov esi,ACCENT
+1: call .Ltp_box
+ SCALE ecx,6
+ add [rbp+_rc],ecx
+ mov eax,[rip+tp_flen]
+ lea rcx,[rip+tp_find]
+ mov word ptr [rcx+rax*2],0
+ inv lstrcpynW,_t,+tp_find,48
+ mov eax,[rip+tp_clen]
+ test eax,eax
+ jz 2f
+ lea rcx,[rip+tp_comp]
+ mov word ptr [rcx+rax*2],0
+ inv lstrcatW,_t,+tp_comp
+2: cmp word ptr [rbp+_t],0
+ jne 3f
+ inv SetTextColor,r12,0xA8A29C # nothing yet: what it is for
+ STR rcx,"글꼴 검색"
+ call u8w
+ inv DrawTextW,r12,rax,~0,_rc,0x824
+ jmp 4f
+3: inv SetTextColor,r12,0x3A3430
+ inv DrawTextW,r12,_t,~0,_rc,0x824
+4: cmp dword ptr [rip+tp_fld],1 # a caret after the letters
+ jne 9f
+ inv lstrlenW,_t
+ inv GetTextExtentPoint32W,r12,_t,rax,_r2
+ mov eax,[rbp+_rc]
+ add eax,[rbp+_r2]
+ mov [rbp+_r2],eax
+ inc eax
+ mov [rbp+_r2+8],eax
+ SCALE ecx,5
+ mov eax,[rbp+_rc+4]
+ add eax,ecx
+ mov [rbp+_r2+4],eax
+ mov eax,[rbp+_rc+12]
+ sub eax,ecx
+ mov [rbp+_r2+12],eax
+ inv fill,r12,_r2,0x3A3430
+9: add rsp,48
+ jmp .Ltp_done
+.Ltp_size:                 # the size of the text: a box in which a number can be written
+ sub rsp,48
+ mov esi,0xC8C0B8
+ cmp dword ptr [rip+tp_fld],2
+ jne 1f
+ mov esi,ACCENT
+ call .Ltp_box
+ mov eax,[rip+tp_slen]
+ lea rcx,[rip+tp_sbuf]
+ mov word ptr [rcx+rax*2],0
+ inv lstrcpynW,_t,+tp_sbuf,8
+ inv lstrlenW,_t
+ mov edi,eax
+ inv GetTextExtentPoint32W,r12,_t,rdi,_r2
+ mov eax,[rbp+_rc+8]       # the text is in the middle: from x to x + width
+ sub eax,[rbp+_rc]
+ sub eax,[rbp+_r2]
+ sar eax,1
+ add eax,[rbp+_rc]
+ mov r8d,eax
+ add eax,[rbp+_r2]
+ mov r9d,eax
+ SCALE ecx,5
+ mov eax,[rbp+_rc+4]
+ add eax,ecx
+ mov [rbp+_r2+4],eax
+ mov eax,[rbp+_rc+12]
+ sub eax,ecx
+ mov [rbp+_r2+12],eax
+ mov [rbp+_r2],r8d
+ mov [rbp+_r2+8],r9d
+ cmp dword ptr [rip+tp_sel],0
+ je 2f
+ inv fill,r12,_r2,0xFBEBDD # taken whole: a number written replaces it
+ jmp 3f
+2: inc dword ptr [rbp+_r2+8] # a caret
+ mov eax,[rbp+_r2+8]
+ mov [rbp+_r2],eax
+ inc dword ptr [rbp+_r2+8]
+ inv fill,r12,_r2,0x3A3430
+3: inv SetTextColor,r12,0x3A3430
+ inv DrawTextW,r12,_t,~0,_rc,0x825
+ jmp 9f
+1: call .Ltp_box
+ mov esi,[rip+textsize]
+ STR rcx,"%upt"
+ call u8w
+ inv wsprintfW,+statbuf,rax,rsi,0
+ inv SetTextColor,r12,0x3A3430
+ inv DrawTextW,r12,+statbuf,~0,_rc,0x25
+9: add rsp,48
  jmp .Ltp_done
 .Ltp_lbox:                 # the font list's frame
  inv fill,r12,_rc,0xDDD9D6
