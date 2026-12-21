@@ -216,6 +216,9 @@ k_\k: .asciz "\k"
  .short \b,\c
  .byte \d,\e,\f,\g,\h,\i,\j,\k
 .endm
+# cover.s: the first page kept for the list on the empty window
+.set COVERW,240            # pixels wide
+.set COVERMAXH,400
 # update.s
 .set MAXDL,0x1000000
 .set WM_UPDATE,0x8003      # wParam = one of these, lParam = 1 when the user is waiting

@@ -27,7 +27,7 @@ _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent','TextFont','TextFace','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
+for _n in ('PanelOn','Recent','RecentView','TextFont','TextFace','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -37,8 +37,19 @@ def _panel_back():
             try: winreg.DeleteValue(_pk,n)
             except OSError: pass
 atexit.register(_panel_back)
+_LD=os.path.expandvars(r'%LOCALAPPDATA%\INK PDF');_had=os.path.isdir(_LD);_th=os.path.join(_LD,'thumbs');_thb=os.path.join(_LD,'thumbs.bak')
+if os.path.isdir(_th):             # the covers kept for the list: the user's wait aside while the tests run
+    if os.path.isdir(_thb): shutil.rmtree(_th)
+    else: os.rename(_th,_thb)
+def _thumbs_back():
+    shutil.rmtree(_th,ignore_errors=True)
+    if os.path.isdir(_thb): os.rename(_thb,_th)
+    elif not _had:
+        try: os.rmdir(_LD)
+        except OSError: pass
+atexit.register(_thumbs_back)
 def _panel_shown():                # and the tools as they are at first
-    for n in ('PanelOn','TextFont','TextFace','PenSize','HlStyle','TextSize'):
+    for n in ('PanelOn','RecentView','TextFont','TextFace','PenSize','HlStyle','TextSize'):
         try: winreg.DeleteValue(_pk,n)
         except OSError: pass
 from PIL import Image
@@ -634,9 +645,9 @@ def test_recent():
         except OSError: pass
         a=App(P('a.pdf'));xs.append(a);a.kill();b=App(P('ax.pdf'));xs.append(b);b.kill()
         L=lst();ok([os.path.basename(x) for x in L]==['ax.pdf','a.pdf'],'opened files are kept, the last first: %r'%[os.path.basename(x) for x in L])
-        e=App();xs.append(e);time.sleep(.5);s=e.dpi/96;cw=peek(e,'clientw');W_=min(int(560*s),cw-int(40*s));x0=(cw-W_)//2;y0=peek(e,'barh')+int(96*s);rh=int(50*s)
+        e=App();xs.append(e);time.sleep(.5);s=e.dpi/96;cw=peek(e,'clientw');W_=min(int(640*s),cw-int(40*s));x0=(cw-W_)//2;y0=peek(e,'barh')+int(96*s);rh=int(72*s)
         ok(peek(e,'rc_n')==2,'the empty window lists them')
-        import numpy as np;A=np.array(e.shot())[:,:,:3];ok(((A[:,:,0]==0xF2)&(A[:,:,1]==0xF4)&(A[:,:,2]==0xF6)).sum()>2*W_*rh//3,'drawn as rows')
+        import numpy as np;A=np.array(e.shot())[:,:,:3];ok(((A[:,:,0]==0xF2)&(A[:,:,1]==0xF4)&(A[:,:,2]==0xF6)).sum()>W_*rh//2,'drawn as rows')
         e.post(0x201,1,e.xy(x0+60,y0+rh+20),.1);e.post(0x202,0,e.xy(x0+60,y0+rh+20),1.5)
         ok(peek(e,'npages')==3 and peek(e,'doclen','<Q')==os.path.getsize(P('a.pdf')),'a click opens it')
         ok([os.path.basename(x) for x in lst()]==['a.pdf','ax.pdf'],'and it moves to the top')
@@ -649,6 +660,79 @@ def test_recent():
         else:
             try: winreg.DeleteValue(key,'Recent')
             except OSError: pass
+def test_covers():
+    """The list on the empty window: a small page, the name over the folder; a gallery of whole pages; the wheel"""
+    print('--- list and gallery');import winreg;import numpy as np;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
+    try: old=winreg.QueryValueEx(key,'Recent')
+    except OSError: old=None
+    def lst():
+        try: v=winreg.QueryValueEx(key,'Recent')[0]
+        except OSError: return []
+        return [x for x in v.decode('utf-16-le').split('\0') if x]
+    def view():
+        try: return winreg.QueryValueEx(key,'RecentView')[0]
+        except OSError: return None
+    def covers(): return sorted(f for f in os.listdir(_th) if f.endswith('.bmp')) if os.path.isdir(_th) else []
+    def wait(n,t=6):
+        for _ in range(int(t*10)):
+            if len(covers())>=n: return True
+            time.sleep(.1)
+        return len(covers())>=n
+    def sheet(A,x,y,w,h): return int(((A[y:y+h,x:x+w,0]>=250)&(A[y:y+h,x:x+w,1]>=250)&(A[y:y+h,x:x+w,2]>=250)).sum())
+    xs=[]
+    try:
+        shutil.rmtree(_th,ignore_errors=True)
+        for n in ('Recent','RecentView'):
+            try: winreg.DeleteValue(key,n)
+            except OSError: pass
+        for n in ('a.pdf','ax.pdf','many.pdf'):
+            a=App(P(n));xs.append(a);ok(wait(['a.pdf','ax.pdf','many.pdf'].index(n)+1),'opening %s keeps its first page'%n);a.kill()
+        f0=covers()[0];b=open(os.path.join(_th,f0),'rb').read();ok(b[:2]==b'BM' and len(b)>1000,'a cover is a bitmap file')
+        e=App();xs.append(e);time.sleep(.6);s=e.dpi/96;ok(peek(e,'rc_n')==3 and peek(e,'rc_view')==0,'three files, as a list first')
+        cw=peek(e,'clientw');W_=min(int(640*s),cw-int(40*s));x0=(cw-W_)//2;y0=peek(e,'barh')+int(96*s);rh=int(72*s)
+        A=np.array(e.shot())[:,:,:3]
+        ok(all(sheet(A,x0+int(10*s),y0+k*rh+int(6*s),int(44*s),int(56*s))>int(900*s*s) for k in range(3)),'each row has its small page at the left')
+        dark=lambda x,y,w,h:int((A[y:y+h,x:x+w,:].max(axis=2)<0x70).sum())
+        ok(all(dark(x0+int(68*s),y0+k*rh+int(10*s),int(120*s),int(26*s))>20 for k in range(3)),'the name is over the folder')
+        ok(all(((A[y0+k*rh+int(34*s):y0+k*rh+int(56*s),x0+int(68*s):x0+int(300*s),:].max(axis=2)<0xB0).sum()>20) for k in range(3)),'the folder is under the name')
+        e.post(0x200,0,e.xy(x0+W_-int(17*s),y0-int(22*s)),.2);e.click(x0+W_-int(17*s),y0-int(22*s),.6)
+        ok(peek(e,'rc_view')==1 and view()==1,'the second button turns it to a gallery, kept')
+        gx=peek(e,'rc_x');gw=peek(e,'rc_w');gc=peek(e,'rc_cw');gg=peek(e,'rc_gap');gy=peek(e,'rc_y');cols=peek(e,'rc_cols')
+        ok(cols>=3 and gw==cols*gc+(cols-1)*gg,'the cards lie in a row: %d'%cols)
+        A=np.array(e.shot())[:,:,:3]
+        ok(all(sheet(A,gx+k*(gc+gg)+int(12*s),gy+int(12*s),int(156*s),int(206*s))>int(20000*s*s) for k in range(3)),'each card shows the whole page, big')
+        ok(all(int((A[gy+int(222*s):gy+int(258*s),gx+k*(gc+gg)+int(10*s):gx+k*(gc+gg)+gc-int(10*s),:].max(axis=2)<0x70).sum())>20 for k in range(3)),'and its name under it')
+        e.click(gx+(gc+gg)+gc//2,gy+int(100*s),1.5)
+        ok(peek(e,'npages')==3 and peek(e,'doclen','<Q')==os.path.getsize(P('ax.pdf')),'a click on a card opens that file')
+        e.kill();f=App(panel=False);xs.append(f);time.sleep(.6)
+        ok(peek(f,'rc_view')==1,'the gallery is the way it comes back')
+        x1=peek(f,'rc_x')+peek(f,'rc_w')-int(51*s);f.click(x1,gy-int(22*s),.5)
+        ok(peek(f,'rc_view')==0 and view()==0,'the first button turns it back to a list')
+        f.click(x1+int(34*s),gy-int(22*s),.5)
+        cx=peek(f,'rc_x')+peek(f,'rc_cw')-int(14*s);cy=peek(f,'rc_y')+int(14*s);f.click(cx,cy,.5)
+        ok(peek(f,'rc_n')==2 and len(lst())==2,'the x in the corner of a card takes it off the list')
+        ok(wait(2) and len(covers())==2,'and its page is not kept any longer: %d'%len(covers()))
+        f.kill()
+        os.makedirs(os.path.join(tmp,'rc'),exist_ok=True);ps=[]
+        for i in range(10):
+            q=os.path.join(tmp,'rc','r%d.pdf'%i);shutil.copy(P('a.pdf'),q);ps.append(q)
+        winreg.SetValueEx(key,'Recent',0,winreg.REG_BINARY,(''.join(x+'\0' for x in ps)+'\0').encode('utf-16-le'))
+        winreg.SetValueEx(key,'RecentView',0,winreg.REG_DWORD,0)
+        g=App();xs.append(g);time.sleep(.6)
+        ok(peek(g,'rc_n')==10 and peek(g,'rc_max')>0 and peek(g,'rc_sy')==0,'more than fit: the list can be moved')
+        g.wheel(-120,x=500,y=300);g.wheel(-120,x=500,y=300);sy=peek(g,'rc_sy')
+        ok(0<sy<=peek(g,'rc_max'),'the wheel moves it: %d'%sy)
+        for _ in range(12): g.wheel(-120,x=500,y=300)
+        ok(peek(g,'rc_sy')==peek(g,'rc_max'),'down to its end and no further')
+        g.wheel(120*30,x=500,y=300);ok(peek(g,'rc_sy')==0,'and back to the top')
+        g.kill()
+    finally:
+        for x in xs: x.kill()
+        for n,v in (('Recent',old),('RecentView',None)):
+            if v: winreg.SetValueEx(key,n,0,v[1],v[0])
+            else:
+                try: winreg.DeleteValue(key,n)
+                except OSError: pass
 def clip_text():                   # the clipboard's text, None when it holds something else
     u.OpenClipboard(None)
     try:
@@ -1000,7 +1084,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

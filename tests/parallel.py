@@ -19,6 +19,7 @@ def wipe(i):
     try: winreg.DeleteKey(winreg.HKEY_CURRENT_USER,k)
     except OSError: pass
     shutil.rmtree(os.path.expandvars(r'%%APPDATA%%\INK PDF part%d'%i),ignore_errors=True)
+    shutil.rmtree(os.path.expandvars(r'%%LOCALAPPDATA%%\INK PDF part%d'%i),ignore_errors=True)
 B=[]
 for i in range(N):
     d=os.path.join(T,str(i));wipe(i)
@@ -26,7 +27,7 @@ for i in range(N):
     shutil.copy(os.path.join(root,'build.ps1'),d);n='INK PDF part%d'%i
     edit(os.path.join(d,'src','setup.s'),(r'k_app: .asciz "Software\\INK PDF"',r'k_app: .asciz "Software\\%s"'%n))
     edit(os.path.join(d,'src','stamp.s'),("'P','D','F',0","'P','D','F',' ','p','a','r','t','%d',0"%i))
-    edit(os.path.join(d,'tests','uitest.py'),(r"r'Software\INK PDF'",r"r'Software\%s'"%n),(r'%APPDATA%\INK PDF',r'%%APPDATA%%\%s'%n),('InkPdfTest','InkPdfTest%d'%i),(line,'    '+';'.join(P[i][1])))
+    edit(os.path.join(d,'tests','uitest.py'),(r"r'Software\INK PDF'",r"r'Software\%s'"%n),(r'%APPDATA%\INK PDF',r'%%APPDATA%%\%s'%n),(r'%LOCALAPPDATA%\INK PDF',r'%%LOCALAPPDATA%%\%s'%n),('InkPdfTest','InkPdfTest%d'%i),(line,'    '+';'.join(P[i][1])))
     B.append(subprocess.Popen(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',os.path.join(d,'build.ps1')],stdout=subprocess.DEVNULL))
 assert all(b.wait()==0 for b in B),'build failed'
 env=dict(os.environ,PYTHONIOENCODING='utf-8');env.pop('INKPDF_OUT',None);F=[open(os.path.join(logs,'part%d.log'%i),'w',encoding='utf-8') for i in range(N)]

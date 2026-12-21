@@ -71,6 +71,7 @@ PROC start,128
  call render_init
  call color_load
  call tp_load
+ call rc_init
  STR rdx,"PanelOn"         # the page panel as it was left
  inv reg_getd,+k_app,rdx,1
  mov [rip+pan_on],eax
@@ -2910,9 +2911,7 @@ PROC on_paint,112
  mov edx,0x25
  test esi,esi
  jz 21f
- SCALE eax,36              # under the list
- add esi,eax
- mov [rbp+_rc+4],esi
+ mov [rbp+_rc+4],esi       # under the list
  mov edx,0x21
 21: inv DrawTextW,rbx,rdi,~0,_rc,rdx
 3: inv LeaveCriticalSection,+g_lock
@@ -3430,7 +3429,13 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  inv bar_wheel,rbx
  test eax,eax
  jnz 9f
-15: mov ecx,[rbp+_pt]
+15: cmp dword ptr [rip+npages],0 # the empty window: its list moves
+ jne 16f
+ cmp dword ptr [rip+mg_on],0
+ jne 16f
+ inv rc_wheel,rbx
+ LEAVE_
+16: mov ecx,[rbp+_pt]
  mov edx,ebx
  call pan_wheel            # over the panel or the merge list
  test eax,eax
@@ -3722,6 +3727,7 @@ PROC wndproc,0x120
  mov dword ptr [rip+ph_hot],0
  mov dword ptr [rip+hotbtn],0
  mov dword ptr [rip+rc_hot],-1
+ mov dword ptr [rip+rc_thot],0
  call tip_reset
  mov dword ptr [rip+st_in],0
  call redraw

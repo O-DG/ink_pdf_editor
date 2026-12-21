@@ -426,7 +426,48 @@ PROC pick_job,48
  jmp .Lpj_ret
 45: inc ebx
  jmp 4b
-5: # pass 3: thumbnails in the panel
+5: # pass 2b: the first page of the file just opened, for the list on the empty window
+ cmp dword ptr [rip+cv_want],0
+ je 50f
+ mov dword ptr [rip+cv_want],0
+ mov eax,[rip+cv_gen]
+ cmp eax,[rip+docgen]
+ jne 50f
+ mov rcx,[rip+pgw]
+ cvtss2sd xmm0,dword ptr [rcx]
+ mov rcx,[rip+pgh]
+ cvtss2sd xmm1,dword ptr [rcx]
+ pxor xmm2,xmm2
+ ucomisd xmm0,xmm2
+ jbe 50f
+ ucomisd xmm1,xmm2
+ jbe 50f
+ mov eax,COVERW
+ cvtsi2sd xmm3,eax
+ mulsd xmm1,xmm3
+ divsd xmm1,xmm0
+ cvtsd2si r15d,xmm1
+ cmp r15d,1
+ adc r15d,0
+ mov eax,COVERMAXH
+ cmp r15d,eax
+ cmovg r15d,eax
+ lea rcx,[rip+cv_path]
+ call cv_hash              # (it takes rdx, r8, r9)
+ mov [rip+cv_jhash],rax
+ xor eax,eax
+ mov [rip+j_page],eax
+ mov [rip+j_x],eax
+ mov [rip+j_y],eax
+ mov dword ptr [rip+j_kind],3
+ mov dword ptr [rip+j_rw],COVERW
+ mov dword ptr [rip+j_w],COVERW
+ mov dword ptr [rip+j_fw],COVERW
+ mov [rip+j_rh],r15d
+ mov [rip+j_fh],r15d
+ mov r12d,1
+ jmp .Lpj_ret
+50: # pass 3: thumbnails in the panel
  cmp dword ptr [rip+viewx],0
  je 52f
  mov ebx,[rip+pvis0]
@@ -502,6 +543,7 @@ PROC do_render,80
  LOC _rect,32
  LOC _hg,48
  LOC _ok,56
+ LOC _hash,64
  xor eax,eax
  mov [rbp+_page],rax
  mov [rbp+_stm],rax
@@ -563,7 +605,9 @@ PROC do_render,80
  je 5f
  inv GlobalFree,[rbp+_hg]
  jmp 5f
-3: call .Ldr_slot
+3: cmp dword ptr [rip+j_kind],3
+ je .Ldr_cover
+ call .Ldr_slot
  # rbx = slot to fill; failures are cached as empty slots so they are not retried
  mov eax,[rip+j_page]
  mov [rbx+C_PAGE],eax
@@ -607,6 +651,19 @@ PROC do_render,80
  jne 5f
  inv GlobalFree,[rbp+_hg]
 5: inv LeaveCriticalSection,+g_lock
+ inv PostMessageW,[rip+hwnd],WM_RENDERED,0,0
+ LEAVE_
+.Ldr_cover:                # the picture goes to a file of its own, not to a slot
+ mov rax,[rip+cv_jhash]
+ mov [rbp+_hash],rax
+ inv LeaveCriticalSection,+g_lock
+ cmp dword ptr [rbp+_ok],0
+ je 1f
+ inv cv_save,[rbp+_hash],[rbp+_hg]
+1: cmp qword ptr [rbp+_hg],0
+ je 2f
+ inv GlobalFree,[rbp+_hg]
+2: inc dword ptr [rip+cv_done]
  inv PostMessageW,[rip+hwnd],WM_RENDERED,0,0
  LEAVE_
 .Ldr_slot:                 # rbx = slot of the same page/kind, a free one, or the LRU
