@@ -5,7 +5,7 @@ usage: python tests/uitest.py
 It runs on a desktop of its own, out of sight, so the screen, keyboard and mouse stay free
 (set INKPDF_SHOW=1 to watch it on the screen instead).
 """
-import re,shutil,struct,tempfile,glob
+import struct,re,shutil,tempfile,glob
 import ctypes as C,subprocess,time,sys,os
 from ctypes import wintypes as W
 def _hidden():                    # start again on a hidden desktop and wait for that run
@@ -1117,6 +1117,31 @@ def test_multicopy():
         a.cmd(78);a.cmd(79,.8);ok(peek(a,'ob_n')==3 and peek(a,'ob_sel')>=0,'one copied: it is the one chosen')
     finally: a.kill()
 
+def test_clipcopy():
+    """Leaves the clipboard as it found it; runs only when it held text or nothing"""
+    print('--- copy chosen text and pictures to the clipboard');old=clip_text()
+    if old is None: print('skip  the clipboard holds something other than text');return
+    a=App(P('pii.pdf'));a.cmd(60);X=a.dx
+    try:
+        clip_set('x');a.cmd(80);ok(peek(a,'cs_n')==1,'Ctrl+A: the page is one chosen rectangle');a.cmd(78,.8);t=clip_text() or ''
+        i=t.find('901231');j=t.find('010-1234-5678');k=t.find('hong.gildong')
+        ok(0<=i<j<k,'all the text in reading order (%r)'%t[:90])
+        ok('\r\n' in t and not u.IsClipboardFormatAvailable(8),'lines apart, no picture without pictures')
+        a.cmd(9);clip_set('x');a.cmd(78,.5);ok(clip_text()=='x','nothing chosen: the clipboard is left alone')
+    finally: a.kill()
+    a=App(P('img.pdf'));a.cmd(60)
+    try:
+        clip_set('x');a.cmd(80);a.cmd(78,1.0);t=clip_text() or ''
+        u.OpenClipboard(None);pic=u.IsClipboardFormatAvailable(8);u.CloseClipboard()
+        ok('above the picture' in t and pic,'text and a picture with the page that has one (%r)'%t)
+        if pic:
+            u.OpenClipboard(None);k=C.windll.kernel32;k.GlobalLock.restype=C.c_void_p;k.GlobalSize.restype=C.c_size_t;u.GetClipboardData.restype=C.c_void_p
+            h=C.c_void_p(u.GetClipboardData(8));n=k.GlobalSize(h);raw=C.string_at(k.GlobalLock(h),n);k.GlobalUnlock(h);u.CloseClipboard()
+            w,hh=struct.unpack('<ii',raw[4:12]);px=raw[40:];reds=sum(1 for q in range(0,len(px)-2,3) if px[q]<40 and px[q+1]<40 and px[q+2]>200)
+            ok(w>=100 and hh>=100 and reds>1000,'the picture holds the red part of the image (%dx%d, %d red pixels)'%(w,hh,reds))
+    finally:
+        a.kill();clip_set(old)
+
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
     try: old=winreg.QueryValueEx(key,'PanelOn')
@@ -1274,7 +1299,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_clipcopy();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

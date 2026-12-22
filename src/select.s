@@ -819,7 +819,17 @@ PROC sel_down
  call redraw
  mov eax,1
  LEAVE_
-5: mov dword ptr [rip+ob_sel],-1 # nothing there: the selection goes
+5: call mods_down          # Shift or Ctrl: a line or picture joins the set
+ test eax,eax
+ jz 51f
+ mov ecx,r12d
+ mov edx,r13d
+ call cs_click
+ test eax,eax
+ jnz 52f
+ jmp 8f                    # (nothing there: a box adds to what is chosen)
+52: LEAVE_
+51: mov dword ptr [rip+ob_sel],-1 # nothing there: the selection goes
  mov dword ptr [rip+ob_selpg],-1
  call pk_clear
  call redraw

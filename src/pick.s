@@ -32,6 +32,7 @@ tl_text: .skip 4002*2
 
 # pk_clear: nothing chosen here any more
 pk_clear:
+ mov dword ptr [rip+cs_n],0
  mov dword ptr [rip+tl_on],0
  mov dword ptr [rip+ms_n],0
  ret
@@ -235,7 +236,8 @@ PROC band_up,32
  inc dword ptr [rip+ms_n]
 5: inc esi
  jmp 3b
-6: cmp dword ptr [rip+ms_n],1
+6: call cs_band            # the text and pictures in the box
+ cmp dword ptr [rip+ms_n],1
  jne 7f
  mov dword ptr [rip+ms_n],0 # one: the usual selection with its corners
  mov [rip+ob_selpg],ebx
@@ -335,7 +337,46 @@ PROC pk_paint,64
  call .Lpk_box
 41: inc r13d
  jmp 4b
-5: cmp dword ptr [rip+drag],D_BAND # the box being drawn
+5: call cs_valid           # text and pictures chosen
+ test eax,eax
+ jz 6f
+ xor r13d,r13d
+7: cmp r13d,[rip+cs_n]
+ jae 6f
+ mov eax,r13d
+ shl eax,5
+ lea r14,[rip+cs_r]
+ add r14,rax
+ movsd xmm0,[r14]
+ movsd xmm1,[r14+8]
+ mov ebx,[rip+cs_page]
+ call user2client
+ mov [rbp+_rc],eax
+ mov [rbp+_rc+4],edx
+ movsd xmm0,[r14+16]
+ movsd xmm1,[r14+24]
+ mov ebx,[rip+cs_page]
+ call user2client
+ mov [rbp+_rc+8],eax
+ mov [rbp+_rc+12],edx
+ mov eax,[rbp+_rc]
+ mov ecx,[rbp+_rc+8]
+ cmp eax,ecx
+ jle 71f
+ mov [rbp+_rc],ecx
+ mov [rbp+_rc+8],eax
+71: mov eax,[rbp+_rc+4]
+ mov ecx,[rbp+_rc+12]
+ cmp eax,ecx
+ jle 72f
+ mov [rbp+_rc+4],ecx
+ mov [rbp+_rc+12],eax
+72: mov r8d,0xD07828
+ xor r9d,r9d
+ call .Lpk_box
+ inc r13d
+ jmp 7b
+6: cmp dword ptr [rip+drag],D_BAND # the box being drawn
  jne 9f
  mov eax,[rip+bd_rc]
  mov ecx,[rip+bd_rc+8]
@@ -465,7 +506,11 @@ PROC pk_copy
  jz 2f
  call tl_copy
  LEAVE_
-2: cmp dword ptr [rip+ms_n],0
+2: call cs_valid           # chosen text and pictures: to the clipboard
+ test eax,eax
+ jz 21f
+ call cs_copy
+21: cmp dword ptr [rip+ms_n],0
  je 3f
  mov eax,[rip+docgen]
  cmp eax,[rip+ms_gen]
@@ -691,5 +736,614 @@ PROC pk_all
  mov [rip+ms_page],ebx
  mov eax,[rip+docgen]
  mov [rip+ms_gen],eax
+ mov dword ptr [rip+cs_n],0 # and all the text and pictures of the page
+ call page_px
+ mov r14d,eax
+ mov r15d,edx
+ call page_xy
+ mov r12d,r8d
+ mov r13d,r9d
+ add r14d,r12d
+ add r15d,r13d
+ call cs_band
  call redraw
+9: LEAVE_
+
+# ---- text and pictures chosen together: rectangles on a page, copied to the clipboard ---
+# A rectangle (user space) holds the text runs and pictures whose centres lie in it: a line
+# chosen with Shift/Ctrl, a picture chosen so, or a box drawn over the page
+.set CS_MAX,64
+.data
+ .p2align 3
+cs_half: .double 0.5
+cs_n: .long 0
+cs_page: .long 0
+cs_gen: .long -1
+.bss
+ .p2align 4
+cs_r: .skip CS_MAX*32
+cs_sel: .skip 2048*8
+cs_text: .skip 0x10000*2
+.text
+# cs_valid: -> eax = 1 when rectangles are chosen on the document shown
+cs_valid:
+ xor eax,eax
+ cmp dword ptr [rip+cs_n],0
+ je 9f
+ mov ecx,[rip+docgen]
+ cmp ecx,[rip+cs_gen]
+ jne 9f
+ mov eax,1
+9: ret
+# cs_add: ecx = page, rdx = rectangle (4 doubles, user space)
+cs_add:
+ mov eax,[rip+docgen]
+ cmp dword ptr [rip+cs_n],0
+ je 1f
+ cmp ecx,[rip+cs_page]
+ jne 1f
+ cmp eax,[rip+cs_gen]
+ je 2f
+1: mov dword ptr [rip+cs_n],0
+2: mov [rip+cs_page],ecx
+ mov [rip+cs_gen],eax
+ mov eax,[rip+cs_n]
+ cmp eax,CS_MAX
+ jae 9f
+ shl eax,5
+ lea r8,[rip+cs_r]
+ movups xmm0,[rdx]
+ movups xmm1,[rdx+16]
+ movups [r8+rax],xmm0
+ movups [r8+rax+16],xmm1
+ inc dword ptr [rip+cs_n]
+9: ret
+# cs_toggle: as cs_add, but a rectangle that is there already goes out
+cs_toggle:
+ mov eax,[rip+docgen]
+ cmp dword ptr [rip+cs_n],0
+ je 5f
+ cmp ecx,[rip+cs_page]
+ jne 5f
+ cmp eax,[rip+cs_gen]
+ jne 5f
+ mov r9d,[rip+cs_n]
+ lea r8,[rip+cs_r]
+1: dec r9d
+ js 5f
+ mov eax,r9d
+ shl eax,5
+ lea r10,[r8+rax]
+ mov rax,[rdx]
+ cmp rax,[r10]
+ jne 1b
+ mov rax,[rdx+8]
+ cmp rax,[r10+8]
+ jne 1b
+ mov rax,[rdx+16]
+ cmp rax,[r10+16]
+ jne 1b
+ mov rax,[rdx+24]
+ cmp rax,[r10+24]
+ jne 1b
+ mov eax,[rip+cs_n]       # found: the last one takes its place
+ dec eax
+ mov [rip+cs_n],eax
+ shl eax,5
+ movups xmm0,[r8+rax]
+ movups xmm1,[r8+rax+16]
+ movups [r10],xmm0
+ movups [r10+16],xmm1
+ ret
+5: jmp cs_add
+# cs_in1: rax = box (4 doubles), r9 = rectangle -> eax = 1 when the centre of the box is inside
+cs_in1:
+ movsd xmm0,[rax]
+ addsd xmm0,[rax+16]
+ mulsd xmm0,[rip+cs_half]
+ ucomisd xmm0,[r9]
+ jb 9f
+ ucomisd xmm0,[r9+16]
+ ja 9f
+ movsd xmm0,[rax+8]
+ addsd xmm0,[rax+24]
+ mulsd xmm0,[rip+cs_half]
+ ucomisd xmm0,[r9+8]
+ jb 9f
+ ucomisd xmm0,[r9+24]
+ ja 9f
+ mov eax,1
+ ret
+9: xor eax,eax
+ ret
+# cs_inany: rax = box -> eax = 1 when its centre is in one of the chosen rectangles
+cs_inany:
+ mov r8,rax
+ xor r10d,r10d
+1: cmp r10d,[rip+cs_n]
+ jae 8f
+ mov eax,r10d
+ shl eax,5
+ lea r9,[rip+cs_r]
+ add r9,rax
+ mov rax,r8
+ call cs_in1
+ test eax,eax
+ jnz 9f
+ inc r10d
+ jmp 1b
+8: xor eax,eax
+9: ret
+# cs_cnt: ebx = page analysed, r9 = rectangle -> eax = text runs and pictures in it
+cs_cnt:
+ xor r10d,r10d
+ xor ecx,ecx
+1: cmp ecx,[rip+nruns]
+ jae 2f
+ lea rdx,[rip+runlist]
+ mov rax,[rdx+rcx*8]
+ inc ecx
+ cmp dword ptr [rax+R_LEN],0
+ je 1b
+ add rax,R_BOX
+ push rcx
+ call cs_in1
+ pop rcx
+ add r10d,eax
+ jmp 1b
+2: xor ecx,ecx
+3: cmp ecx,[rip+nimg]
+ jae 4f
+ mov eax,ecx
+ shl eax,5
+ lea rdx,[rip+imglist]
+ add rax,rdx
+ push rcx
+ call cs_in1
+ pop rcx
+ add r10d,eax
+ inc ecx
+ jmp 3b
+4: mov eax,r10d
+ ret
+# cs_before: rax = run, rdx = run -> eax = 1 when the first is read first (higher line, or
+#  further left on the same line)
+cs_before:
+ movsd xmm0,[rax+R_Y0]
+ subsd xmm0,[rdx+R_Y0]
+ movapd xmm1,xmm0
+ andpd xmm1,[rip+absmask]
+ movsd xmm2,[rax+R_SIZE]
+ mulsd xmm2,[rip+cs_half]
+ ucomisd xmm1,xmm2
+ jbe 1f
+ xorpd xmm1,xmm1
+ ucomisd xmm0,xmm1
+ seta al
+ movzx eax,al
+ ret
+1: movsd xmm0,[rax+R_X0]
+ ucomisd xmm0,[rdx+R_X0]
+ setb al
+ movzx eax,al
+ ret
+
+# cs_band: ebx = page, r12d..r15d = a box in client pixels (left, top, right, bottom): its
+#  text and pictures are chosen
+PROC cs_band,48
+ LOC _box,0
+ mov ecx,r12d
+ mov edx,r13d
+ call page_uv
+ call pk_user
+ movsd [rbp+_box],xmm0
+ movsd [rbp+_box+8],xmm1
+ mov ecx,r14d
+ mov edx,r15d
+ call page_uv
+ call pk_user
+ movsd [rbp+_box+16],xmm0
+ movsd [rbp+_box+24],xmm1
+ lea rcx,[rbp+_box]
+ call normbox
+ lea r9,[rbp+_box]
+ call cs_cnt
+ test eax,eax
+ jz 9f
+ call mods_down
+ test eax,eax
+ jnz 2f
+ mov dword ptr [rip+cs_n],0
+2: mov ecx,ebx
+ lea rdx,[rbp+_box]
+ call cs_add
+ mov dword ptr [rip+tl_on],0
+9: LEAVE_
+
+# cs_click: ecx, edx = a press with Shift or Ctrl: the line of text or the picture under it
+#  joins the chosen rectangles (or leaves them). eax = 1 when there was one
+PROC cs_click
+ mov r12d,ecx
+ mov r13d,edx
+ inv pick_page,r12,r13
+ test eax,eax
+ js 8f
+ mov ebx,eax
+ inv analyze,rbx
+ test eax,eax
+ jz 8f
+ call pk_user
+ movsd [rip+mk_px],xmm0
+ movsd [rip+mk_py],xmm1
+ call hit
+ test rax,rax
+ jz 4f
+ mov rcx,rax
+ call group
+ call tl_valid             # a line chosen alone so far starts the set
+ test eax,eax
+ jz 3f
+ cmp [rip+tl_page],ebx
+ jne 3f
+ mov ecx,ebx
+ lea rdx,[rip+tl_rc]
+ call cs_add
+3: mov ecx,ebx
+ lea rdx,[rip+grpbox]
+ call cs_toggle
+ jmp 7f
+4: xor ecx,ecx             # a picture: the smallest one that has the point
+ xor esi,esi
+ movsd xmm5,[rip+c_big]
+5: cmp ecx,[rip+nimg]
+ jae 55f
+ mov eax,ecx
+ shl eax,5
+ lea rdx,[rip+imglist]
+ add rdx,rax
+ movsd xmm0,[rip+mk_px]
+ ucomisd xmm0,[rdx]
+ jb 52f
+ ucomisd xmm0,[rdx+16]
+ ja 52f
+ movsd xmm1,[rip+mk_py]
+ ucomisd xmm1,[rdx+8]
+ jb 52f
+ ucomisd xmm1,[rdx+24]
+ ja 52f
+ movsd xmm0,[rdx+16]
+ subsd xmm0,[rdx]
+ movsd xmm1,[rdx+24]
+ subsd xmm1,[rdx+8]
+ mulsd xmm0,xmm1
+ ucomisd xmm0,xmm5
+ jae 52f
+ movapd xmm5,xmm0
+ lea rsi,[rdx+1]
+52: inc ecx
+ jmp 5b
+55: test rsi,rsi
+ jz 8f
+ dec rsi
+ mov ecx,ebx
+ mov rdx,rsi
+ call cs_toggle
+7: mov dword ptr [rip+tl_on],0
+ mov dword ptr [rip+ob_sel],-1
+ mov dword ptr [rip+ob_selpg],-1
+ call redraw
+ mov eax,1
+ LEAVE_
+8: xor eax,eax
+ LEAVE_
+
+# cs_bitmap: -> rax = a picture (CF_DIB, in global memory) of the chosen rectangles as the
+#  window shows them, or 0
+PROC cs_bitmap,128
+ LOC _r,0
+ LOC _bmi,16
+ LOC _bits,56
+ LOC _ob1,64
+ LOC _ob2,72
+ LOC _w,80
+ LOC _h,84
+ LOC _rcf,88
+ LOC _m2,104
+ LOC _sz,112
+ mov dword ptr [rbp+_r],0x7FFFFFFF
+ mov dword ptr [rbp+_r+4],0x7FFFFFFF
+ mov dword ptr [rbp+_r+8],-0x7FFFFFFF
+ mov dword ptr [rbp+_r+12],-0x7FFFFFFF
+ xor esi,esi
+1: cmp esi,[rip+cs_n]
+ jae 2f
+ xor r13d,r13d
+11: mov eax,esi
+ shl eax,5
+ lea rdi,[rip+cs_r]
+ add rdi,rax
+ movsd xmm0,[rdi+r13]
+ movsd xmm1,[rdi+r13+8]
+ mov ebx,[rip+cs_page]
+ call user2client
+ cmp eax,[rbp+_r]
+ jge 12f
+ mov [rbp+_r],eax
+12: cmp eax,[rbp+_r+8]
+ jle 13f
+ mov [rbp+_r+8],eax
+13: cmp edx,[rbp+_r+4]
+ jge 14f
+ mov [rbp+_r+4],edx
+14: cmp edx,[rbp+_r+12]
+ jle 15f
+ mov [rbp+_r+12],edx
+15: add r13d,16
+ cmp r13d,32
+ jb 11b
+ inc esi
+ jmp 1b
+2: mov eax,[rbp+_r]        # only what the window shows
+ test eax,eax
+ jns 21f
+ xor eax,eax
+ mov [rbp+_r],eax
+21: mov eax,[rbp+_r+4]
+ cmp eax,[rip+tbh]
+ jge 22f
+ mov eax,[rip+tbh]
+ mov [rbp+_r+4],eax
+22: mov eax,[rip+clientw]
+ cmp [rbp+_r+8],eax
+ jle 23f
+ mov [rbp+_r+8],eax
+23: mov eax,[rip+clienth]
+ cmp [rbp+_r+12],eax
+ jle 24f
+ mov [rbp+_r+12],eax
+24: mov eax,[rbp+_r+8]
+ sub eax,[rbp+_r]
+ jle 90f
+ mov [rbp+_w],eax
+ mov eax,[rbp+_r+12]
+ sub eax,[rbp+_r+4]
+ jle 90f
+ mov [rbp+_h],eax
+ xor ebx,ebx               # the result
+ xor r15d,r15d
+ mov qword ptr [rbp+_m2],0
+ inv GetDC,[rip+hwnd]
+ mov r12,rax
+ inv CreateCompatibleDC,r12
+ mov r13,rax
+ inv CreateCompatibleBitmap,r12,"dword ptr [rip+clientw]","dword ptr [rip+clienth]"
+ mov r14,rax
+ inv SelectObject,r13,r14
+ mov [rbp+_ob1],rax
+ xor eax,eax
+ mov [rbp+_rcf],rax
+ mov eax,[rip+clientw]
+ mov [rbp+_rcf+8],eax
+ mov eax,[rip+clienth]
+ mov [rbp+_rcf+12],eax
+ inv fill,r13,_rcf,0xEBE7E4
+ inv SetBkMode,r13,1
+ inv EnterCriticalSection,+g_lock
+ inv paint_pages,r13
+ inv LeaveCriticalSection,+g_lock
+ xorps xmm0,xmm0
+ movups [rbp+_bmi],xmm0
+ movups [rbp+_bmi+16],xmm0
+ mov qword ptr [rbp+_bmi+32],0
+ mov dword ptr [rbp+_bmi],40
+ mov eax,[rbp+_w]
+ mov [rbp+_bmi+4],eax
+ mov eax,[rbp+_h]
+ mov [rbp+_bmi+8],eax
+ mov word ptr [rbp+_bmi+12],1
+ mov word ptr [rbp+_bmi+14],24
+ inv CreateDIBSection,r12,_bmi,0,_bits,0,0
+ mov r15,rax
+ test rax,rax
+ jz 80f
+ inv CreateCompatibleDC,r12
+ mov [rbp+_m2],rax
+ inv SelectObject,rax,r15
+ mov [rbp+_ob2],rax
+ inv BitBlt,[rbp+_m2],0,0,"dword ptr [rbp+_w]","dword ptr [rbp+_h]",r13,"dword ptr [rbp+_r]","dword ptr [rbp+_r+4]",0xCC0020
+ inv GdiFlush
+ mov eax,[rbp+_w]
+ lea eax,[rax+rax*2+3]
+ and eax,-4
+ imul eax,[rbp+_h]
+ mov [rbp+_sz],eax
+ lea edx,[rax+40]
+ inv GlobalAlloc,2,rdx
+ mov rbx,rax
+ test rax,rax
+ jz 80f
+ inv GlobalLock,rbx
+ mov rdi,rax
+ mov eax,[rbp+_sz]
+ mov [rbp+_bmi+20],eax
+ lea rsi,[rbp+_bmi]
+ mov ecx,5
+ rep movsq
+ mov rsi,[rbp+_bits]
+ mov ecx,[rbp+_sz]
+ rep movsb
+ inv GlobalUnlock,rbx
+80: cmp qword ptr [rbp+_m2],0
+ je 81f
+ inv SelectObject,[rbp+_m2],[rbp+_ob2]
+ inv DeleteDC,[rbp+_m2]
+81: test r15,r15
+ jz 82f
+ inv DeleteObject,r15
+82: inv SelectObject,r13,[rbp+_ob1]
+ inv DeleteObject,r14
+ inv DeleteDC,r13
+ inv ReleaseDC,[rip+hwnd],r12
+ mov rax,rbx
+ LEAVE_
+90: xor eax,eax
+ LEAVE_
+
+# cs_copy: the text of the chosen rectangles, in reading order, and a picture of them when
+#  they hold pictures, to the clipboard
+PROC cs_copy
+ inv analyze,"dword ptr [rip+cs_page]"
+ test eax,eax
+ jz 9f
+ xor r12d,r12d
+ xor ebx,ebx
+1: cmp ebx,[rip+nruns]
+ jae 2f
+ lea rdx,[rip+runlist]
+ mov rax,[rdx+rbx*8]
+ inc ebx
+ cmp dword ptr [rax+R_LEN],0
+ je 1b
+ cmp r12d,2048
+ jae 2f
+ mov rsi,rax
+ add rax,R_BOX
+ call cs_inany
+ test eax,eax
+ jz 1b
+ lea rdx,[rip+cs_sel]
+ mov [rdx+r12*8],rsi
+ inc r12d
+ jmp 1b
+2: xor r13d,r13d
+ xor ebx,ebx
+3: cmp ebx,[rip+nimg]
+ jae 4f
+ mov eax,ebx
+ shl eax,5
+ lea rdx,[rip+imglist]
+ add rax,rdx
+ inc ebx
+ call cs_inany
+ or r13d,eax
+ jmp 3b
+4: mov eax,r12d
+ or eax,r13d
+ jz 9f
+ mov ebx,1                 # reading order
+5: cmp ebx,r12d
+ jae 6f
+ lea r8,[rip+cs_sel]
+ mov rsi,[r8+rbx*8]
+ mov edi,ebx
+51: test edi,edi
+ jz 52f
+ mov rax,rsi
+ lea r8,[rip+cs_sel]
+ mov rdx,[r8+rdi*8-8]
+ call cs_before
+ test eax,eax
+ jz 52f
+ lea r8,[rip+cs_sel]
+ mov rax,[r8+rdi*8-8]
+ mov [r8+rdi*8],rax
+ dec edi
+ jmp 51b
+52: lea r8,[rip+cs_sel]
+ mov [r8+rdi*8],rsi
+ inc ebx
+ jmp 5b
+6: xor r14d,r14d
+ xor ebx,ebx
+ lea r15,[rip+cs_text]
+7: cmp ebx,r12d
+ jae 8f
+ lea r8,[rip+cs_sel]
+ mov rsi,[r8+rbx*8]
+ test ebx,ebx
+ jz 75f
+ mov rdx,[r8+rbx*8-8]
+ movsd xmm0,[rsi+R_Y0]
+ subsd xmm0,[rdx+R_Y0]
+ andpd xmm0,[rip+absmask]
+ movsd xmm1,[rsi+R_SIZE]
+ mulsd xmm1,[rip+cs_half]
+ ucomisd xmm0,xmm1
+ jbe 71f
+ test r14d,r14d             # another line
+ jz 75f
+ mov word ptr [r15+r14*2],13
+ mov word ptr [r15+r14*2+2],10
+ add r14d,2
+ jmp 75f
+71: movsd xmm0,[rsi+R_X0]  # the same line: a blank for a gap
+ subsd xmm0,[rdx+R_X1]
+ movsd xmm1,[rsi+R_SIZE]
+ mulsd xmm1,[rip+c018]
+ ucomisd xmm0,xmm1
+ jbe 75f
+ test r14d,r14d
+ jz 75f
+ cmp word ptr [r15+r14*2-2],32
+ je 75f
+ mov word ptr [r15+r14*2],32
+ inc r14d
+75: mov ecx,[rsi+R_LEN]
+ mov r8,[rsi+R_TEXT]
+ lea eax,[r14+rcx]
+ cmp eax,0xFFF0
+ jae 8f
+76: test ecx,ecx
+ jz 77f
+ mov ax,[r8]
+ mov [r15+r14*2],ax
+ add r8,2
+ inc r14d
+ dec ecx
+ jmp 76b
+77: inc ebx
+ jmp 7b
+8: mov word ptr [r15+r14*2],0
+ xor ebx,ebx
+ test r14d,r14d
+ jz 81f
+ lea edx,[r14*2+2]
+ inv GlobalAlloc,2,rdx
+ test rax,rax
+ jz 81f
+ mov rbx,rax
+ inv GlobalLock,rbx
+ mov rdi,rax
+ lea rsi,[rip+cs_text]
+ mov ecx,r14d
+ rep movsw
+ mov word ptr [rdi],0
+ inv GlobalUnlock,rbx
+81: test r13d,r13d
+ jz 82f
+ call cs_bitmap
+ mov r13,rax
+ jmp 83f
+82: xor r13d,r13d
+83: mov rax,rbx
+ or rax,r13
+ jz 9f
+ inv OpenClipboard,[rip+hwnd]
+ test eax,eax
+ jz 88f
+ inv EmptyClipboard
+ test rbx,rbx
+ jz 84f
+ inv SetClipboardData,13,rbx
+84: test r13,r13
+ jz 85f
+ inv SetClipboardData,8,r13   # CF_DIB
+85: inv CloseClipboard
+ LEAVE_
+88: test rbx,rbx
+ jz 89f
+ inv GlobalFree,rbx
+89: test r13,r13
+ jz 9f
+ inv GlobalFree,r13
 9: LEAVE_
