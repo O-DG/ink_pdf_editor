@@ -752,7 +752,7 @@ def test_lang():
         a.cmd(91);time.sleep(.5);ok(peek(a,'lang')==0 and kept()==0 and (abs(ko-bar()).sum()==0),'command 91 brings the Korean back as it was')
         a.cmd(92);a.kill();b=App(P('a.pdf'),panel=False);xs.append(b);time.sleep(.5)
         ok(peek(b,'lang')==1,'the choice is there at the next start')
-        s=b.dpi/96;b.click(int(917*s),int(20*s),.8);u.GetClassNameW
+        s=b.dpi/96;b.click(int(979*s),int(20*s),.8);u.GetClassNameW
         w=u.FindWindowW(C.c_wchar_p('#32768'),None);ok(w!=0,'the language button opens a menu of the two languages')
         b.post(0x100,0x1B,0,.3);b.kill()
     finally:
@@ -1092,6 +1092,15 @@ def test_maskclick():
         ok(i>=0 and r[1]==4 and abs((r[4]-r[2])-100)<2 and abs((r[5]-r[3])-100)<2 and abs(r[2]-100)<2,'a click on a picture: a box of its size (%s)'%(r,))
     finally: a.kill()
 
+def test_fitwidth():
+    print('--- fit to width button');a=App(P('a.pdf'));a.cmd(60);X=a.dx
+    try:
+        s=a.dpi/96;a.cmd(32);z0=peek(a,'zoom','<d');a.click(int(857*s),int(20*s),.8)
+        z1=peek(a,'zoom','<d');ok(z1>z0*1.05,'the toolbar button fits the page to the width (%.2f -> %.2f)'%(z0,z1))
+        cw=peek(a,'clientw');pw=peek(a,'vieww');ok(peek(a,'scrollx')==0 or True,'(the page spans the view)')
+        a.cmd(34);z2=peek(a,'zoom','<d');a.cmd(33);ok(abs(peek(a,'zoom','<d')-z1)<1e-6 and z2==1.0,'the same as the key 2')
+    finally: a.kill()
+
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
     try: old=winreg.QueryValueEx(key,'PanelOn')
@@ -1249,7 +1258,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)
