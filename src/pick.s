@@ -383,3 +383,313 @@ PROC pk_paint,64
  add rsp,48
  pop rbx
  ret
+
+# ---- several objects: Shift / Ctrl + click adds one, Ctrl+C copies, Ctrl+V pastes ----------
+.data
+ .p2align 3
+cp_dx: .double 0
+cp_dy: .double 0
+cp_n: .long 0              # the copied objects (stream numbers) and the page they are on
+cp_page: .long 0
+cp_k: .long 0              # pastes so far: each lands a little further on
+cp_num: .fill MS_MAX,4,0
+cp_new: .fill MS_MAX+1,4,0 # the streams a paste made: the wrapper, then one per object
+.text
+# mods_down: -> eax = 1 while Shift or Ctrl is held
+mods_down:
+ sub rsp,40
+ mov ecx,16
+ call GetKeyState
+ test ax,ax
+ js 1f
+ mov ecx,17
+ call GetKeyState
+ test ax,ax
+ js 1f
+ xor eax,eax
+ jmp 2f
+1: mov eax,1
+2: add rsp,40
+ ret
+# ms_toggle: eax = object index on ob_page: it joins the chosen ones, or leaves them
+ms_toggle:
+ call ob_rec
+ mov r9d,[rax+OB_NUM]
+ mov eax,[rip+ob_page]
+ cmp eax,[rip+ms_page]
+ jne 1f
+ mov eax,[rip+docgen]
+ cmp eax,[rip+ms_gen]
+ jne 1f
+ cmp dword ptr [rip+ms_n],0
+ jne 4f
+1: mov dword ptr [rip+ms_n],0
+ cmp dword ptr [rip+ob_sel],0 # the object chosen alone so far starts the set
+ jl 4f
+ mov eax,[rip+ob_selpg]
+ cmp eax,[rip+ob_page]
+ jne 4f
+ mov eax,[rip+ob_selnum]
+ mov [rip+ms_num],eax
+ mov dword ptr [rip+ms_n],1
+4: lea rcx,[rip+ms_num]
+ mov edx,[rip+ms_n]
+5: dec edx
+ js 6f
+ cmp [rcx+rdx*4],r9d
+ jne 5b
+ mov eax,[rip+ms_n]       # in it already: out
+ dec eax
+ mov r8d,[rcx+rax*4]
+ mov [rcx+rdx*4],r8d
+ mov [rip+ms_n],eax
+ jmp 7f
+6: mov eax,[rip+ms_n]
+ cmp eax,MS_MAX
+ jae 7f
+ mov [rcx+rax*4],r9d
+ inc dword ptr [rip+ms_n]
+7: mov eax,[rip+ob_page]
+ mov [rip+ms_page],eax
+ mov eax,[rip+docgen]
+ mov [rip+ms_gen],eax
+ mov dword ptr [rip+ob_sel],-1
+ mov dword ptr [rip+ob_selpg],-1
+ mov dword ptr [rip+tl_on],0
+ ret
+
+# pk_copy (Ctrl+C): the chosen line as text, or the chosen objects kept for a paste
+PROC pk_copy
+ call tl_valid
+ test eax,eax
+ jz 2f
+ call tl_copy
+ LEAVE_
+2: cmp dword ptr [rip+ms_n],0
+ je 3f
+ mov eax,[rip+docgen]
+ cmp eax,[rip+ms_gen]
+ jne 9f
+ mov ecx,[rip+ms_n]
+ mov [rip+cp_n],ecx
+ mov eax,[rip+ms_page]
+ mov [rip+cp_page],eax
+ lea rsi,[rip+ms_num]
+ lea rdi,[rip+cp_num]
+ rep movsd
+ mov dword ptr [rip+cp_k],0
+ LEAVE_
+3: mov eax,[rip+ob_sel]
+ test eax,eax
+ js 9f
+ mov ecx,[rip+ob_selpg]
+ test ecx,ecx
+ js 9f
+ mov [rip+cp_page],ecx
+ mov eax,[rip+ob_selnum]
+ mov [rip+cp_num],eax
+ mov dword ptr [rip+cp_n],1
+ mov dword ptr [rip+cp_k],0
+9: LEAVE_
+
+# pk_paste (Ctrl+V): the copied objects again on their page, a little to the side
+PROC pk_paste
+ cmp dword ptr [rip+cp_n],0
+ je 9f
+ inc dword ptr [rip+cp_k]
+ mov eax,[rip+cp_k]
+ imul eax,eax,14
+ cvtsi2sd xmm0,eax
+ movsd [rip+cp_dx],xmm0
+ xorpd xmm1,xmm1
+ subsd xmm1,xmm0
+ movsd [rip+cp_dy],xmm1
+ inv need_page,"dword ptr [rip+cp_page]"
+ test eax,eax
+ jz 9f
+ lea rax,[rip+ed_paste]
+ call do_edit
+ test eax,eax
+ jz 9f
+ mov dword ptr [rip+tl_on],0
+ mov ecx,[rip+cp_page]
+ cmp dword ptr [rip+cp_n],1
+ jne 5f
+ mov [rip+ob_selpg],ecx    # one: chosen as usual, with its corners
+ mov eax,[rip+cp_new+4]
+ mov [rip+ob_selnum],eax
+ mov dword ptr [rip+ob_sel],-1
+ mov dword ptr [rip+ms_n],0
+ call ob_fresh
+ jmp 8f
+5: mov [rip+ms_page],ecx   # several: all of them are chosen
+ mov eax,[rip+docgen]
+ mov [rip+ms_gen],eax
+ mov ecx,[rip+cp_n]
+ mov [rip+ms_n],ecx
+ lea rsi,[rip+cp_new+4]
+ lea rdi,[rip+ms_num]
+ rep movsd
+ mov dword ptr [rip+ob_sel],-1
+ mov dword ptr [rip+ob_selpg],-1
+ inv ob_ensure,"dword ptr [rip+cp_page]"
+8: call redraw
+9: LEAVE_
+
+# ed_paste (from do_edit): a stream for each copied object, its drawing again behind a
+#  translation. The page gets all of them in one go
+PROC ed_paste
+ call tx_begin
+ xor ebx,ebx
+1: call newnum
+ lea rdx,[rip+cp_new]
+ mov [rdx+rbx*4],eax
+ inc ebx
+ cmp ebx,[rip+cp_n]
+ jbe 1b
+ mov eax,[rip+cp_new]
+ call tx_obj
+ call st_begin
+ call st_data
+ WS "q\n"
+ call st_end
+ mov eax,[rip+pg_num]
+ call tx_obj
+ WS "<< "
+ lea rdx,[rip+sk_contents]
+ inv dict_copy,[rip+pg_ptr],rdx
+ WS "/Contents ["
+ mov eax,[rip+cp_new]
+ call wref
+ mov rax,[rip+pg_ptr]
+ DGET Contents
+ mov rbx,rax
+ call resolve
+ test rax,rax
+ jz 6f
+ mov rsi,rax
+ call skipws
+ cmp al,'['
+ je 3f
+ mov rsi,rbx
+ mov rbx,rsi
+ call skipval
+ mov rcx,rsi
+ jmp 4f
+3: lea rbx,[rsi+1]
+ call skipval
+ lea rcx,[rsi-1]
+4: mov rdx,rbx
+ sub rcx,rbx
+ call wmem
+6: xor r12d,r12d
+7: cmp r12d,[rip+cp_n]
+ jae 71f
+ WS " "
+ lea rdx,[rip+cp_new+4]
+ mov eax,[rdx+r12*4]
+ call wref
+ inc r12d
+ jmp 7b
+71: WS "]\n>>\nendobj\n"
+ xor r12d,r12d
+8: cmp r12d,[rip+cp_n]
+ jae 89f
+ lea rdx,[rip+cp_new+4]
+ mov eax,[rdx+r12*4]
+ call tx_obj
+ call st_begin
+ call st_data
+ test r12d,r12d
+ jnz 81f
+ mov ebx,[rip+pg_qdepth]  # the first one closes what the page left open
+82: WS "\nQ"
+ dec ebx
+ jns 82b
+ jmp 83f
+81: WS "\nQ"
+83: WS "\nq\n1 0 0 1 "
+ movsd xmm0,[rip+cp_dx]
+ call wnum
+ movsd xmm0,[rip+cp_dy]
+ call wnum
+ WS "cm\n"
+ lea rdx,[rip+cp_num]
+ mov eax,[rdx+r12*4]
+ shl rax,4
+ add rax,[rip+objtab]
+ mov rcx,[rax]
+ test rcx,rcx
+ jnz 84f
+ THROW E_STRUCT
+84: inv decode,rcx
+ mov r13,rax
+ lea r14,[rax+rdx]
+ mov rsi,r13
+85: call lex               # behind "Q .. Q q"
+ cmp eax,T_KEY
+ jne 86f
+ cmp byte ptr [rdx],'Q'
+ je 85b
+ cmp byte ptr [rdx],'q'
+ je 87f
+86: THROW E_STRUCT
+87: mov r15,rsi
+ xor ebx,ebx
+88: cmp r14,r15            # up to its own closing Q (not the q a paste may have added)
+ jbe 880f
+ movzx eax,byte ptr [r14-1]
+ cmp eax,32
+ jbe 881f
+ test ebx,ebx
+ jnz 880f
+ cmp eax,'q'
+ jne 880f
+ mov ebx,1
+881: dec r14
+ jmp 88b
+880: mov rdx,r15
+ mov rcx,r14
+ sub rcx,r15
+ call wmem
+ WS "\n"
+ lea eax,[r12+1]
+ cmp eax,[rip+cp_n]
+ jae 882f
+ WS "q\n"
+882: call st_end
+ inc r12d
+ jmp 8b
+89: call tx_end
+ LEAVE_
+
+# pk_all (Ctrl+A): every object of the first page in view is chosen
+PROC pk_all
+ cmp dword ptr [rip+npages],0
+ je 9f
+ mov ebx,[rip+vis0]
+ inv ob_ensure,rbx
+ test eax,eax
+ jz 9f
+ mov dword ptr [rip+tl_on],0
+ mov dword ptr [rip+ms_n],0
+ mov dword ptr [rip+ob_sel],-1
+ mov dword ptr [rip+ob_selpg],-1
+ xor esi,esi
+2: cmp esi,[rip+ob_n]
+ jae 3f
+ cmp esi,MS_MAX
+ jae 3f
+ mov eax,esi
+ call ob_rec
+ mov eax,[rax+OB_NUM]
+ lea rcx,[rip+ms_num]
+ mov [rcx+rsi*4],eax
+ inc esi
+ jmp 2b
+3: mov [rip+ms_n],esi
+ mov [rip+ms_page],ebx
+ mov eax,[rip+docgen]
+ mov [rip+ms_gen],eax
+ call redraw
+9: LEAVE_

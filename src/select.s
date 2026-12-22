@@ -778,6 +778,16 @@ PROC sel_down
  inv ob_hit,r12,r13
  test eax,eax
  js 5f
+ mov r14d,eax
+ call mods_down            # Shift or Ctrl: it joins the chosen ones
+ test eax,eax
+ jz 6f
+ mov eax,r14d
+ call ms_toggle
+ call redraw
+ mov eax,1
+ LEAVE_
+6: mov eax,r14d
  cmp eax,[rip+ob_sel]      # already chosen: it can be moved
  jne 2f
  mov ecx,[rip+ob_page]

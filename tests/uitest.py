@@ -1101,6 +1101,22 @@ def test_fitwidth():
         a.cmd(34);z2=peek(a,'zoom','<d');a.cmd(33);ok(abs(peek(a,'zoom','<d')-z1)<1e-6 and z2==1.0,'the same as the key 2')
     finally: a.kill()
 
+def test_multicopy():
+    print('--- several objects: choose all, copy, paste');a=App(P('pii.pdf'));a.cmd(60);X=a.dx
+    try:
+        a.cmd(15);a.click(420+X,183,.8);a.click(420+X,233,.8);a.cmd(10);a.post(0x200,0,a.xy(300+X,700),.4)
+        n0=peek(a,'ob_n');ok(n0==2,'two boxes to start with (%d)'%n0)
+        a.cmd(80);ok(peek(a,'ms_n')==2,'Ctrl+A: both are chosen (%d)'%peek(a,'ms_n'))
+        a.cmd(78);a.cmd(79,.8);n1=peek(a,'ob_n');r=obrec(a,0);q=obrec(a,2);ok(abs((q[2]-r[2])-14)<.01 and abs((r[5]-q[5])-14)<.01,'the copy sits 14 points aside (%s %s)'%(r,q));ok(peek(a,'ms_n')==2 and n1==4,'Ctrl+V: two more, and they are the ones chosen (%d, %d)'%(n1,peek(a,'ms_n')))
+        a.cmd(79,.8);ok(peek(a,'ob_n')==6,'again: two more (%d)'%peek(a,'ob_n'))
+        f=save(a,'multi.pdf');ok(check_pdf.load(f) is not None,'saved: a valid PDF')
+        a.cmd(20,.8);a.cmd(20,.8);a.post(0x200,0,a.xy(300+X,300),.4);ok(peek(a,'ob_n')==2,'two undos: back to the start (%d)'%peek(a,'ob_n'))
+        a.cmd(9);a.cmd(80);a.post(0x100,0x2E,0,1);a.post(0x200,0,a.xy(300+X,300),.4);ok(peek(a,'ob_n')==0,'Delete takes all of them')
+        a.cmd(20,.8);a.cmd(80);ok(peek(a,'ms_n')==2,'undo, Ctrl+A again')
+        a.cmd(10);a.click(420+X,183,.8);ok(peek(a,'ob_sel')>=0 and peek(a,'ms_n')==0,'one chosen alone')
+        a.cmd(78);a.cmd(79,.8);ok(peek(a,'ob_n')==3 and peek(a,'ob_sel')>=0,'one copied: it is the one chosen')
+    finally: a.kill()
+
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
     try: old=winreg.QueryValueEx(key,'PanelOn')
@@ -1258,7 +1274,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

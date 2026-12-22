@@ -1615,9 +1615,17 @@ PROC command               # ecx = id
  jmp 9f
 24: cmp ebx,78             # Ctrl+C: the chosen line copied
  jne 25f
- call tl_copy
+ call pk_copy
  jmp 9f
-25: lea eax,[rbx-60]
+25: cmp ebx,79             # Ctrl+V: the copied objects again
+ jne 26f
+ call pk_paste
+ jmp 9f
+26: cmp ebx,80             # Ctrl+A: everything of the page in view
+ jne 27f
+ call pk_all
+ jmp 9f
+27: lea eax,[rbx-60]
  cmp eax,4
  ja 2f
  call merge_command
