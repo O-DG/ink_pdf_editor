@@ -752,10 +752,9 @@ PROC tp_layout
  TPWORD 410,"주민등록번호"
  TPWORD 411,"전화번호"
  TPWORD 412,"이메일 주소"
- TPWORD 413,"이름(성명)"
- TPWORD 414,"모두 찾아 가리기"
+ TPWORD 413,"모두 찾아 가리기"
  TPLABEL "가린 곳을 확정"
- TPWORD 415,"확정하여 저장..."
+ TPWORD 414,"확정하여 저장..."
  jmp 8f
 02:
  cmp dword ptr [rip+tp_tool],M_TEXT
@@ -1470,7 +1469,7 @@ PROC tp_do                 # ecx = id pressed
  call tp_save
  LEAVE_
 4: lea eax,[rbx-410]       # the mask tool: look for what is private, make the boxes final
- cmp eax,5
+ cmp eax,4
  ja 40f
  call tp_close
  mov ecx,ebx

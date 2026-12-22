@@ -10,7 +10,6 @@
 .set MK_ID,1               # kinds of what is looked for
 .set MK_TEL,2
 .set MK_MAIL,4
-.set MK_NAME,8
 .set IMG_MAX,64            # pictures kept for one page
 
 .section .rdata,"dr"
@@ -48,25 +47,7 @@ mk_pos: .skip MM_MAX*4
 mk_len: .skip MM_MAX*4
 .text
 
-.section .rdata,"dr"
- .p2align 1
-mk_sur: .short 44608,51060,48149,52572,51221,44053,51312,50980,51109,51076,54620,50724,49436,49888,44428,54889,50504,49569,47448,54861,51204,44256,47928,50577,49552,48176,48177,54728,50976,45224,49900,45432,54616,44285,49457,52264,51452,50864,44396,48124,45208,51652,51648,50628,52292,50896,52380,48169,44277,54788,54632,48320,50684,50668,52628,46020,49548,49437,49440,49444,47560,44600,50672,50948,54364,47749,44592,48152,50773,44552,50725,50977,51064,47609,51228,47784,53441,44397,50612,51008,54200,50857,0
-mk_labels:
- .short 49457,47749,0
- .short 51060,47492,0
- .short 49457,54632,0
- .short 51089,49457,51088,0
- .short 49888,52397,51064,0
- .short 45824,54364,51088,0
- .short 45812,45817,51088,0
- .short 50696,44552,51452,0
- .short 49548,50976,51088,0
- .short 48372,54840,51088,0
- .short 54872,51088,47749,0
- .short 44256,44061,47749,0
- .short 0
 .data
-mk_shift: .long 0          # a name is found after its label: how far from where the search stands
  .p2align 3
  .globl nimg,imglist
 nimg: .long 0              # pictures of the page analysed (text.s fills them)
@@ -415,127 +396,6 @@ PROC mk_boxadd
 9: LEAVE_
 
 
-# mk_isha / mk_sur1: eax = a character -> eax = 1 when it is a Hangul syllable / a common family name
-mk_isha:
- sub eax,0xAC00
- cmp eax,0x2BA3
- setbe al
- movzx eax,al
- ret
-mk_sur1:
- lea rdx,[rip+mk_sur]
-1: movzx ecx,word ptr [rdx]
- test ecx,ecx
- jz 2f
- cmp ecx,eax
- je 3f
- add rdx,2
- jmp 1b
-2: xor eax,eax
- ret
-3: mov eax,1
- ret
-# .Lmk_tok: r10d = a place -> eax = 3 or 4 when a name of that many syllables starts there (the
-#  family name first, the syllables follow one another without a blank), else 0
-.Lmk_tok:
- cmp r10d,r15d
- jae 8f
- movzx eax,word ptr [r14+r10*2]
- mov r9d,eax
- call mk_isha
- test eax,eax
- jz 8f
- mov eax,r9d
- call mk_sur1
- test eax,eax
- jz 8f
- mov r11d,1
-1: lea ecx,[r10+r11-1]
- call mk_adj
- test eax,eax
- jz 2f
- lea ecx,[r10+r11]
- cmp ecx,r15d
- jae 2f
- movzx eax,word ptr [r14+rcx*2]
- call mk_isha
- test eax,eax
- jz 2f
- inc r11d
- cmp r11d,5
- jb 1b
-2: cmp r11d,3
- jb 8f
- cmp r11d,4
- ja 8f
- mov eax,r11d
- ret
-8: xor eax,eax
- ret
-# mk_name: as mk_try, for a name: after a word like 성명 or 이름, or alone in a field (a run of
-#  just three syllables). mk_shift = where it starts, counted from the place
-mk_name:
- mov dword ptr [rip+mk_shift],0
- lea r8,[rip+mk_labels]
-1: movzx eax,word ptr [r8]
- test eax,eax
- jz 4f
- xor r9d,r9d
-2: movzx eax,word ptr [r8+r9*2]
- test eax,eax
- jz 3f
- lea ecx,[r13+r9]
- cmp ecx,r15d
- jae 5f
- cmp ax,word ptr [r14+rcx*2]
- jne 5f
- inc r9d
- jmp 2b
-5: movzx eax,word ptr [r8]
- add r8,2
- test eax,eax
- jnz 5b
- jmp 1b
-3: lea r10d,[r13+r9]       # the label is here: the name follows, after a colon perhaps
- cmp r10d,r15d
- jae 4f
- movzx eax,word ptr [r14+r10*2]
- cmp eax,':'
- je 31f
- cmp eax,0xFF1A
- jne 32f
-31: inc r10d
-32: call .Lmk_tok
- test eax,eax
- jz 4f
- mov ecx,r10d
- sub ecx,r13d
- mov [rip+mk_shift],ecx
- ret
-4: movzx eax,word ptr [r14+r13*2] # alone: the whole run is three syllables
- call mk_isha
- test eax,eax
- jz 9f
- test r13d,r13d
- jz 41f
- lea ecx,[r13-1]
- call mk_adj
- test eax,eax
- jnz 9f
-41: mov rdx,[rip+fd_r]
- mov ecx,[rdx+r13*4]
- lea rax,[rip+runlist]
- mov rdx,[rax+rcx*8]
- cmp dword ptr [rdx+R_LEN],3
- jne 9f
- mov r10d,r13d
- call .Lmk_tok
- cmp eax,3
- jne 9f
- ret
-9: xor eax,eax
- ret
-
 # mk_imgbox: (text.s, while a page is read) the unit square under the current matrix: where a
 #  picture is drawn, in user space -> imglist
 mk_imgbox:
@@ -677,29 +537,20 @@ PROC mk_page
  xor r13d,r13d
 2: cmp r13d,r15d
  jae 4f
- mov dword ptr [rip+mk_shift],0
  call mk_try
  test eax,eax
  jnz 3f
- test r12d,MK_NAME
- jz 21f
- call mk_name
- test eax,eax
- jnz 3f
-21: inc r13d
+ inc r13d
  jmp 2b
 3: mov ecx,[rip+mk_fnd]
  cmp ecx,MM_MAX
  jae 4f
- mov r8d,r13d
- add r8d,[rip+mk_shift]    # a name: after its label
  lea rdx,[rip+mk_pos]
- mov [rdx+rcx*4],r8d
+ mov [rdx+rcx*4],r13d
  lea rdx,[rip+mk_len]
  mov [rdx+rcx*4],eax
  inc dword ptr [rip+mk_fnd]
  add r13d,eax
- add r13d,[rip+mk_shift]
  jmp 2b
 4: cmp dword ptr [rip+mk_fnd],0
  je 8f
@@ -786,7 +637,7 @@ mk_say16:
 # mk_action: ecx = the button pressed in the options of the mask tool
 PROC mk_action
  lea eax,[rcx-410]
- cmp eax,4
+ cmp eax,3
  ja 5f
  lea rdx,[rip+mk_kinds]
  mov ecx,[rdx+rax*4]
@@ -796,7 +647,7 @@ PROC mk_action
  LEAVE_
 .section .rdata,"dr"
  .p2align 2
-mk_kinds: .long MK_ID,MK_TEL,MK_MAIL,MK_NAME,MK_ID|MK_TEL|MK_MAIL|MK_NAME
+mk_kinds: .long MK_ID,MK_TEL,MK_MAIL,MK_ID|MK_TEL|MK_MAIL
 .text
 
 # ============================================================================

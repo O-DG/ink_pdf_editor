@@ -1040,12 +1040,11 @@ def test_maskfind():
         ok(peek(a,'mk_total')==1 and peek(a,'mk_pages')==1,'on one page')
         tp_open(a,15);tp_click(a,411,.2);t=closebox(a);ok(peek(a,'mk_total')==2,'telephone numbers: two places (%d)'%peek(a,'mk_total'))
         tp_open(a,15);tp_click(a,412,.2);t=closebox(a);ok(peek(a,'mk_total')==1,'mail addresses: one place')
-        tp_open(a,15);tp_click(a,413,.2);t=closebox(a);ok(peek(a,'mk_total')==2,'names: after a label, and alone in a field (%d)'%peek(a,'mk_total'))
         a.cmd(20);a.cmd(20)
         n=peek(a,'doclen','<Q');a.cmd(20);a.cmd(20);a.cmd(20);ok(peek(a,'doclen','<Q')<n,'each search is one step to undo')
-        a.cmd(10);tp_open(a,15);tp_click(a,414,.2);t=closebox(a);ok(peek(a,'mk_total')==6,'all together: six places (%d)'%peek(a,'mk_total'))
+        a.cmd(10);tp_open(a,15);tp_click(a,413,.2);t=closebox(a);ok(peek(a,'mk_total')==4,'all together: four places (%d)'%peek(a,'mk_total'))
         a.cmd(10);f=save(a,'pii2.pdf');d=open(f,'rb').read();ok(d.count(b'InkMask gs')>=1 and check_pdf.load(f) is not None,'saved with the boxes')
-        tp_open(a,15);tp_click(a,414,.2);t=closebox(a);ok(any('찾지' in x for x in t) or peek(a,'mk_total')>=4,'looking again: the boxes in the way do not hide the text')
+        tp_open(a,15);tp_click(a,413,.2);t=closebox(a);ok(any('찾지' in x for x in t) or peek(a,'mk_total')>=4,'looking again: the boxes in the way do not hide the text')
     finally: a.kill()
 
 def test_maskfinal():
@@ -1056,10 +1055,10 @@ def test_maskfinal():
     a=App(P('pii.pdf'));a.cmd(60)
     try:
         d0=open(P('pii.pdf'),'rb').read()
-        tp_open(a,15);tp_click(a,415,.2);t=closebox(a);ok(any('없습니다' in x for x in t),'nothing covered: it says so (%s)'%t)
+        tp_open(a,15);tp_click(a,414,.2);t=closebox(a);ok(any('없습니다' in x for x in t),'nothing covered: it says so (%s)'%t)
         tp_open(a,15);tp_click(a,410,.2);closebox(a);tp_open(a,15);tp_click(a,412,.2);closebox(a)
         ok(peek(a,'mk_total')==1,'the mail address was found')
-        tp_open(a,15);tp_click(a,415,.2);end=time.time()+90
+        tp_open(a,15);tp_click(a,414,.2);end=time.time()+90
         while peek(a,'doclen','<Q')>0 and time.time()<end:
             t=closebox(a,3)
             if os.path.exists(out) and not t: break
