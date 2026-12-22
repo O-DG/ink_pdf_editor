@@ -621,44 +621,44 @@ tr_tab:
 .Ltr87e:
 .Ltr88:
  .long 0,.Ltr88e-.Ltr88,.Ltr88n-.Ltr88
- .asciz "가림을 확정하지 못했습니다. 문서는 그대로 두었습니다."
+ .asciz "가린 곳이 없습니다. 먼저 가릴 곳을 지정하세요."
 .Ltr88n:
- .asciz "The covers could not be made final. The document was left as it was."
+ .asciz "There is nothing covered. Mark what to cover first."
  .p2align 2
 .Ltr88e:
 .Ltr89:
  .long 0,.Ltr89e-.Ltr89,.Ltr89n-.Ltr89
- .asciz "가릴 곳을 찾지 못했습니다."
+ .asciz "가림이 있는 %u쪽은 그림으로 바뀌어 글을 고르거나 찾을 수 없게 되고, 가린 부분 밑의 내용은 새 파일에 남지 않습니다. 지금 파일은 그대로 두고 다른 이름으로 저장합니다. 계속할까요?"
 .Ltr89n:
- .asciz "Nothing to cover was found."
+ .asciz "The %u pages with covers become pictures: their text can no longer be selected or searched, and what is under the covers is not kept in the new file. The present file stays as it is; the new one is saved under another name. Go on?"
  .p2align 2
 .Ltr89e:
 .Ltr90:
  .long 0,.Ltr90e-.Ltr90,.Ltr90n-.Ltr90
- .asciz "%u곳을 가렸습니다(%u쪽). 눈으로 확인하고, 필요 없는 상자는 지우세요."
+ .asciz "저장했습니다. 가린 쪽은 그림으로 바뀌었고, 원래 파일은 그대로입니다."
 .Ltr90n:
- .asciz "%u places covered (%u pages). Look them over and delete the boxes you do not need."
+ .asciz "Saved. The covered pages are pictures now, and the original file is as it was."
  .p2align 2
 .Ltr90e:
 .Ltr91:
  .long 0,.Ltr91e-.Ltr91,.Ltr91n-.Ltr91
- .asciz "가린 곳이 없습니다. 먼저 가릴 곳을 지정하세요."
+ .asciz "가림을 확정하지 못했습니다. 문서는 그대로 두었습니다."
 .Ltr91n:
- .asciz "There is nothing covered. Mark what to cover first."
+ .asciz "The covers could not be made final. The document was left as it was."
  .p2align 2
 .Ltr91e:
 .Ltr92:
  .long 0,.Ltr92e-.Ltr92,.Ltr92n-.Ltr92
- .asciz "가림이 있는 %u쪽은 그림으로 바뀌어 글을 고르거나 찾을 수 없게 되고, 가린 부분 밑의 내용은 새 파일에 남지 않습니다. 지금 파일은 그대로 두고 다른 이름으로 저장합니다. 계속할까요?"
+ .asciz "가릴 곳을 찾지 못했습니다."
 .Ltr92n:
- .asciz "The %u pages with covers become pictures: their text can no longer be selected or searched, and what is under the covers is not kept in the new file. The present file stays as it is; the new one is saved under another name. Go on?"
+ .asciz "Nothing to cover was found."
  .p2align 2
 .Ltr92e:
 .Ltr93:
  .long 0,.Ltr93e-.Ltr93,.Ltr93n-.Ltr93
- .asciz "저장했습니다. 가린 쪽은 그림으로 바뀌었고, 원래 파일은 그대로입니다."
+ .asciz "%u곳을 가렸습니다(%u쪽). 눈으로 확인하고, 필요 없는 상자는 지우세요."
 .Ltr93n:
- .asciz "Saved. The covered pages are pictures now, and the original file is as it was."
+ .asciz "%u places covered (%u pages). Look them over and delete the boxes you do not need."
  .p2align 2
 .Ltr93e:
 .Ltr94:
@@ -1363,227 +1363,241 @@ tr_tab:
 .Ltr193e:
 .Ltr194:
  .long 0,.Ltr194e-.Ltr194,.Ltr194n-.Ltr194
- .asciz "개인정보 찾아 가리기"
+ .asciz "글줄이나 그림을 누르면 그 위에 상자가 생깁니다"
 .Ltr194n:
- .asciz "Find and cover private data"
+ .asciz "Click a line or a picture to put a box on it"
  .p2align 2
 .Ltr194e:
 .Ltr195:
  .long 0,.Ltr195e-.Ltr195,.Ltr195n-.Ltr195
- .asciz "주민등록번호"
+ .asciz "개인정보 찾아 가리기"
 .Ltr195n:
- .asciz "ID numbers"
+ .asciz "Find and cover private data"
  .p2align 2
 .Ltr195e:
 .Ltr196:
  .long 0,.Ltr196e-.Ltr196,.Ltr196n-.Ltr196
- .asciz "전화번호"
+ .asciz "주민등록번호"
 .Ltr196n:
- .asciz "Phone numbers"
+ .asciz "ID numbers"
  .p2align 2
 .Ltr196e:
 .Ltr197:
  .long 0,.Ltr197e-.Ltr197,.Ltr197n-.Ltr197
- .asciz "이메일 주소"
+ .asciz "전화번호"
 .Ltr197n:
- .asciz "Email addresses"
+ .asciz "Phone numbers"
  .p2align 2
 .Ltr197e:
 .Ltr198:
  .long 0,.Ltr198e-.Ltr198,.Ltr198n-.Ltr198
- .asciz "모두 찾아 가리기"
+ .asciz "이메일 주소"
 .Ltr198n:
- .asciz "Find all"
+ .asciz "Email addresses"
  .p2align 2
 .Ltr198e:
 .Ltr199:
  .long 0,.Ltr199e-.Ltr199,.Ltr199n-.Ltr199
- .asciz "가린 곳을 확정"
+ .asciz "이름(성명)"
 .Ltr199n:
- .asciz "Make the covers final"
+ .asciz "Names"
  .p2align 2
 .Ltr199e:
 .Ltr200:
  .long 0,.Ltr200e-.Ltr200,.Ltr200n-.Ltr200
- .asciz "확정하여 저장..."
+ .asciz "모두 찾아 가리기"
 .Ltr200n:
- .asciz "Make final and save..."
+ .asciz "Find all"
  .p2align 2
 .Ltr200e:
 .Ltr201:
  .long 0,.Ltr201e-.Ltr201,.Ltr201n-.Ltr201
- .asciz "글꼴"
+ .asciz "가린 곳을 확정"
 .Ltr201n:
- .asciz "Font"
+ .asciz "Make the covers final"
  .p2align 2
 .Ltr201e:
 .Ltr202:
  .long 0,.Ltr202e-.Ltr202,.Ltr202n-.Ltr202
- .asciz "글자 크기"
+ .asciz "확정하여 저장..."
 .Ltr202n:
- .asciz "Text size"
+ .asciz "Make final and save..."
  .p2align 2
 .Ltr202e:
 .Ltr203:
  .long 0,.Ltr203e-.Ltr203,.Ltr203n-.Ltr203
- .asciz "글자 모양"
+ .asciz "글꼴"
 .Ltr203n:
- .asciz "Text style"
+ .asciz "Font"
  .p2align 2
 .Ltr203e:
 .Ltr204:
  .long 0,.Ltr204e-.Ltr204,.Ltr204n-.Ltr204
- .asciz "굵기"
+ .asciz "글자 크기"
 .Ltr204n:
- .asciz "Thickness"
+ .asciz "Text size"
  .p2align 2
 .Ltr204e:
 .Ltr205:
  .long 0,.Ltr205e-.Ltr205,.Ltr205n-.Ltr205
- .asciz "모양"
+ .asciz "글자 모양"
 .Ltr205n:
- .asciz "Shape"
+ .asciz "Text style"
  .p2align 2
 .Ltr205e:
 .Ltr206:
  .long 0,.Ltr206e-.Ltr206,.Ltr206n-.Ltr206
- .asciz "도구의 색"
+ .asciz "굵기"
 .Ltr206n:
- .asciz "Tool colour"
+ .asciz "Thickness"
  .p2align 2
 .Ltr206e:
 .Ltr207:
  .long 0,.Ltr207e-.Ltr207,.Ltr207n-.Ltr207
- .asciz "기본 색"
+ .asciz "모양"
 .Ltr207n:
- .asciz "Basic colours"
+ .asciz "Shape"
  .p2align 2
 .Ltr207e:
 .Ltr208:
  .long 0,.Ltr208e-.Ltr208,.Ltr208n-.Ltr208
- .asciz "최근에 쓴 색"
+ .asciz "도구의 색"
 .Ltr208n:
- .asciz "Recent colours"
+ .asciz "Tool colour"
  .p2align 2
 .Ltr208e:
 .Ltr209:
  .long 0,.Ltr209e-.Ltr209,.Ltr209n-.Ltr209
- .asciz "다른 색..."
+ .asciz "기본 색"
 .Ltr209n:
- .asciz "More colours..."
+ .asciz "Basic colours"
  .p2align 2
 .Ltr209e:
 .Ltr210:
  .long 0,.Ltr210e-.Ltr210,.Ltr210n-.Ltr210
- .asciz "새 버전을 확인하는 중"
+ .asciz "최근에 쓴 색"
 .Ltr210n:
- .asciz "Checking for a new version"
+ .asciz "Recent colours"
  .p2align 2
 .Ltr210e:
 .Ltr211:
  .long 0,.Ltr211e-.Ltr211,.Ltr211n-.Ltr211
- .asciz "최신 버전을 사용하고 있습니다"
+ .asciz "다른 색..."
 .Ltr211n:
- .asciz "You are using the latest version"
+ .asciz "More colours..."
  .p2align 2
 .Ltr211e:
 .Ltr212:
  .long 0,.Ltr212e-.Ltr212,.Ltr212n-.Ltr212
- .asciz "새 버전 %s 업데이트가 있습니다"
+ .asciz "새 버전을 확인하는 중"
 .Ltr212n:
- .asciz "Version %s is available"
+ .asciz "Checking for a new version"
  .p2align 2
 .Ltr212e:
 .Ltr213:
  .long 0,.Ltr213e-.Ltr213,.Ltr213n-.Ltr213
- .asciz "새 버전 %s 받는 중"
+ .asciz "최신 버전을 사용하고 있습니다"
 .Ltr213n:
- .asciz "Downloading version %s"
+ .asciz "You are using the latest version"
  .p2align 2
 .Ltr213e:
 .Ltr214:
  .long 0,.Ltr214e-.Ltr214,.Ltr214n-.Ltr214
- .asciz "%s 버전으로 업데이트했습니다"
+ .asciz "새 버전 %s 업데이트가 있습니다"
 .Ltr214n:
- .asciz "Updated to version %s"
+ .asciz "Version %s is available"
  .p2align 2
 .Ltr214e:
 .Ltr215:
  .long 0,.Ltr215e-.Ltr215,.Ltr215n-.Ltr215
- .asciz "새 버전을 확인하지 못했습니다"
+ .asciz "새 버전 %s 받는 중"
 .Ltr215n:
- .asciz "Could not check for a new version"
+ .asciz "Downloading version %s"
  .p2align 2
 .Ltr215e:
 .Ltr216:
  .long 0,.Ltr216e-.Ltr216,.Ltr216n-.Ltr216
- .asciz "프로그램 파일을 바꾸지 못했습니다"
+ .asciz "%s 버전으로 업데이트했습니다"
 .Ltr216n:
- .asciz "Could not replace the program file"
+ .asciz "Updated to version %s"
  .p2align 2
 .Ltr216e:
 .Ltr217:
  .long 0,.Ltr217e-.Ltr217,.Ltr217n-.Ltr217
- .asciz "업데이트를 받지 못했습니다"
+ .asciz "새 버전을 확인하지 못했습니다"
 .Ltr217n:
- .asciz "Could not download the update"
+ .asciz "Could not check for a new version"
  .p2align 2
 .Ltr217e:
 .Ltr218:
  .long 0,.Ltr218e-.Ltr218,.Ltr218n-.Ltr218
- .asciz "현재 버전 %s"
+ .asciz "프로그램 파일을 바꾸지 못했습니다"
 .Ltr218n:
- .asciz "Current version %s"
+ .asciz "Could not replace the program file"
  .p2align 2
 .Ltr218e:
 .Ltr219:
  .long 0,.Ltr219e-.Ltr219,.Ltr219n-.Ltr219
- .asciz "다시 시작하면 새 버전으로 열립니다."
+ .asciz "업데이트를 받지 못했습니다"
 .Ltr219n:
- .asciz "It opens as the new version after a restart."
+ .asciz "Could not download the update"
  .p2align 2
 .Ltr219e:
 .Ltr220:
  .long 0,.Ltr220e-.Ltr220,.Ltr220n-.Ltr220
- .asciz "인터넷 연결을 확인하고 다시 시도하세요."
+ .asciz "현재 버전 %s"
 .Ltr220n:
- .asciz "Check your internet connection and try again."
+ .asciz "Current version %s"
  .p2align 2
 .Ltr220e:
 .Ltr221:
  .long 0,.Ltr221e-.Ltr221,.Ltr221n-.Ltr221
- .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
+ .asciz "다시 시작하면 새 버전으로 열립니다."
 .Ltr221n:
- .asciz "Close the other INK PDF windows and try again."
+ .asciz "It opens as the new version after a restart."
  .p2align 2
 .Ltr221e:
 .Ltr222:
  .long 0,.Ltr222e-.Ltr222,.Ltr222n-.Ltr222
- .asciz "지금 업데이트"
+ .asciz "인터넷 연결을 확인하고 다시 시도하세요."
 .Ltr222n:
- .asciz "Update now"
+ .asciz "Check your internet connection and try again."
  .p2align 2
 .Ltr222e:
 .Ltr223:
  .long 0,.Ltr223e-.Ltr223,.Ltr223n-.Ltr223
- .asciz "나중에"
+ .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
 .Ltr223n:
- .asciz "Later"
+ .asciz "Close the other INK PDF windows and try again."
  .p2align 2
 .Ltr223e:
 .Ltr224:
  .long 0,.Ltr224e-.Ltr224,.Ltr224n-.Ltr224
- .asciz "지금 다시 시작"
+ .asciz "지금 업데이트"
 .Ltr224n:
- .asciz "Restart now"
+ .asciz "Update now"
  .p2align 2
 .Ltr224e:
 .Ltr225:
  .long 0,.Ltr225e-.Ltr225,.Ltr225n-.Ltr225
- .asciz "다시 시도"
+ .asciz "나중에"
 .Ltr225n:
- .asciz "Try again"
+ .asciz "Later"
  .p2align 2
 .Ltr225e:
+.Ltr226:
+ .long 0,.Ltr226e-.Ltr226,.Ltr226n-.Ltr226
+ .asciz "지금 다시 시작"
+.Ltr226n:
+ .asciz "Restart now"
+ .p2align 2
+.Ltr226e:
+.Ltr227:
+ .long 0,.Ltr227e-.Ltr227,.Ltr227n-.Ltr227
+ .asciz "다시 시도"
+.Ltr227n:
+ .asciz "Try again"
+ .p2align 2
+.Ltr227e:
  .long 0,0,0
 .text

@@ -55,16 +55,27 @@ def many(n):
     return d
 
 def pii():                # private data on page 1, nothing on page 2
-    c1=b"BT /F1 14 Tf 72 700 Td (Name: Hong 901231-1234567 end) Tj 0 -30 Td (Tel: 010-1234-5678 or 02-123-4567) Tj 0 -30 Td (Mail: hong.gildong@example.co.kr please) Tj 0 -30 Td (Not: 123456-0000000 nor 2024-05-06) Tj ET"
+    cm=b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange 7 beginbfchar <0001> <D64D> <0002> <AE38> <0003> <B3D9> <0004> <C131> <0005> <BA85> <0006> <003A> <0007> <0020> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"
+    c1=(b"BT /F1 14 Tf 72 700 Td (Name: Hong 901231-1234567 end) Tj 0 -30 Td (Tel: 010-1234-5678 or 02-123-4567) Tj 0 -30 Td (Mail: hong.gildong@example.co.kr please) Tj 0 -30 Td (Not: 123456-0000000 nor 2024-05-06) Tj "
+        b"0 -30 Td /F2 14 Tf <0004000500060007000100020003> Tj 0 -30 Td <000100020003> Tj ET")
     c2=b"BT /F1 14 Tf 72 700 Td (Page two is plain: 12345) Tj ET"
-    return {1:b'<</Type/Catalog/Pages 2 0 R>>',2:b'<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 612 792]/Resources<</Font<</F1 7 0 R>>>>>>',
+    return {1:b'<</Type/Catalog/Pages 2 0 R>>',2:b'<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 612 792]/Resources<</Font<</F1 7 0 R/F2 8 0 R>>>>>>',
     3:b'<</Type/Page/Parent 2 0 R/Contents 5 0 R>>',4:b'<</Type/Page/Parent 2 0 R/Contents 6 0 R>>',5:st(b'',c1,''),6:st(b'',c2,''),
-    7:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'}
+    7:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>',
+    8:b'<</Type/Font/Subtype/Type0/BaseFont/MalgunGothic/Encoding/Identity-H/DescendantFonts[9 0 R]/ToUnicode 10 0 R>>',
+    9:b'<</Type/Font/Subtype/CIDFontType2/BaseFont/MalgunGothic/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/DW 1000>>',10:st(b'',cm,'')}
+
+def img():                # one picture, drawn 100 x 100 points at (100, 500)
+    c=b"q 100 0 0 100 100 500 cm /Im1 Do Q BT /F1 14 Tf 72 700 Td (above the picture) Tj ET"
+    return {1:b'<</Type/Catalog/Pages 2 0 R>>',2:b'<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 612 792]/Resources<</Font<</F1 5 0 R>>/XObject<</Im1 6 0 R>>>>>>',
+    3:b'<</Type/Page/Parent 2 0 R/Contents 4 0 R>>',4:st(b'',c,''),5:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+    6:st(b'/Type/XObject/Subtype/Image/Width 2/Height 2/ColorSpace/DeviceRGB/BitsPerComponent 8',bytes([255,0,0,0,255,0,0,0,255,255,255,0]),'')}
 
 def make(folder):
     p=lambda n: os.path.join(folder, n)
     build(o, p('a.pdf'))
     build(pii(), p('pii.pdf'))
+    build(img(), p('img.pdf'))
     build(o, p('ax.pdf'), xs=True)
     build(tree, p('tree.pdf'))
     build(many(40), p('many.pdf'), xs=True)

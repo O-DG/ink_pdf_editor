@@ -747,13 +747,15 @@ PROC tp_layout
  SCALE r13d,10
  cmp dword ptr [rip+tp_tool],M_MASK
  jne 02f
+ TPLABEL "글줄이나 그림을 누르면 그 위에 상자가 생깁니다"
  TPLABEL "개인정보 찾아 가리기"
  TPWORD 410,"주민등록번호"
  TPWORD 411,"전화번호"
  TPWORD 412,"이메일 주소"
- TPWORD 413,"모두 찾아 가리기"
+ TPWORD 413,"이름(성명)"
+ TPWORD 414,"모두 찾아 가리기"
  TPLABEL "가린 곳을 확정"
- TPWORD 414,"확정하여 저장..."
+ TPWORD 415,"확정하여 저장..."
  jmp 8f
 02:
  cmp dword ptr [rip+tp_tool],M_TEXT
@@ -1468,7 +1470,7 @@ PROC tp_do                 # ecx = id pressed
  call tp_save
  LEAVE_
 4: lea eax,[rbx-410]       # the mask tool: look for what is private, make the boxes final
- cmp eax,4
+ cmp eax,5
  ja 40f
  call tp_close
  mov ecx,ebx

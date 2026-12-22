@@ -3357,10 +3357,16 @@ PROC on_up,48              # ecx, edx
  mov ecx,[rbp+_rc+12]
  sub ecx,[rbp+_rc+4]
  cmp eax,3
- jl 8f
+ jl 51f
  cmp ecx,3
- jl 8f
- mov ebx,[rip+pen_page]
+ jge 52f
+51: cmp dword ptr [rip+mode],M_MASK # pressed, not dragged: the line or picture under it is covered
+ jne 8f
+ mov ecx,r12d
+ mov edx,r13d
+ call mk_click
+ jmp 8f
+52: mov ebx,[rip+pen_page]
  mov ecx,[rbp+_rc]
  mov edx,[rbp+_rc+4]
  call page_uv

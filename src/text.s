@@ -115,6 +115,7 @@ PROC an_boxes,0x50
  mov [rip+curarena],rax
  xor eax,eax
  mov [rip+nruns],eax
+ mov [rip+nimg],eax        # and the pictures: mask.s keeps their boxes
  mov [rip+fontlist],rax
  mov [rip+pg_qdepth],eax
  inv page_find,ebx
@@ -656,7 +657,15 @@ nextline:                  # Tlm = translate(xmm0,xmm1) x Tlm; Tm = Tlm
  DGET Subtype
  lea rdx,[rip+k_Form]
  call nameis
+ je .Lit_form
+ mov rax,r13               # a picture: its box is kept (a click of the mask tool covers it)
+ DGET Subtype
+ lea rdx,[rip+k_Image]
+ call nameis
  jne .Lit_clear
+ call mk_imgbox
+ jmp .Lit_clear
+.Lit_form:
  inv decode,r13
  mov rdi,rax
  push rdx
