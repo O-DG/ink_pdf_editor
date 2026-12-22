@@ -233,6 +233,7 @@ Rust 툴체인(`x86_64-pc-windows-gnu`)만 있으면 됩니다. Rust 코드가 �
 
 ```powershell
 .\build.ps1          # build\inkpdf.exe
+.\preview.ps1        # 릴리스 없이 지금 소스를 build\preview에 빌드해 바로 열기(-NoRun: 빌드만)
 ```
 
 ## 라이선스
