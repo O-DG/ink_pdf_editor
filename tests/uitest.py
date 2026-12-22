@@ -999,6 +999,11 @@ def test_fontfind():
         for ch in '1': a.post(0x102,ord(ch),0,.03)
         a.post(0x100,0x0D,0,.4);ok(peek(a,'textsize')==4,'too small: the smallest (4)')
         tp_click(a,2);a.post(0x102,ord('7'),0,.05);a.post(0x100,0x1B,0,.3);ok(peek(a,'textsize')==4,'Esc: what was written is dropped')
+        tp_click(a,6);a.post(0x102,ord('g'),0,.1);tp_click(a,2);ok(peek(a,'tp_fld')==2 and peek(a,'tp_slen')>0,'from the search to the size: the other box has the keys')
+        a.post(0x102,ord('8'),0,.1);ok(peek(a,'tp_flen')==1 and peek(a,'tp_slen')==1,'the digit went to the size, the search kept its letter')
+        tp_click(a,6);ok(peek(a,'tp_fld')==1 and peek(a,'textsize')==8,'from the size back to the search: the size is taken')
+        a.post(0x102,ord('r'),0,.1);ok(peek(a,'tp_flen')==2,'and typing goes to the search again')
+        a.post(0x100,0x2E,0,.2);tp_click(a,2);ok(peek(a,'tp_fld')==2,'back to the size')
         tp_click(a,2);a.post(0x102,ord('5'),0,.05);tp_click(a,505);ok(peek(a,'textsize')==24 and peek(a,'tp_fld')==0,'a click on another item: that is chosen')
     finally: a.kill()
 

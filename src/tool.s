@@ -1196,10 +1196,11 @@ tp_at:
 #  is typed into through the main window, which then gets the keys and the input method.
 # tp_fbegin: ecx = 1 search, 2 size
 PROC tp_fbegin
- call tp_fend              # the other one, if it was
- mov [rip+tp_fld],ecx
+ mov r12d,ecx
+ call tp_fend              # the other one, if it was (it clobbers ecx)
+ mov [rip+tp_fld],r12d
  mov dword ptr [rip+tp_clen],0
- cmp ecx,2
+ cmp r12d,2
  jne 1f
  STR rcx,"%u"
  call u8w
@@ -1558,13 +1559,22 @@ PROC tp_paint,240          # rcx = dc
  add r15,32
  jmp .Ltp_next
 9: LEAVE_
-.Ltp_box:                # esi = the colour of the frame: a white box
+.Ltp_box:                # esi = the colour of the frame: a white box; the accent: the box typed into
  inv fill,r12,_rc,rsi
  inc dword ptr [rbp+_rc]
  inc dword ptr [rbp+_rc+4]
  dec dword ptr [rbp+_rc+8]
  dec dword ptr [rbp+_rc+12]
- inv fill,r12,_rc,0xFFFFFF
+ cmp esi,ACCENT
+ jne 1f
+ inv fill,r12,_rc,rsi      # a second line, and a tint inside
+ inc dword ptr [rbp+_rc]
+ inc dword ptr [rbp+_rc+4]
+ dec dword ptr [rbp+_rc+8]
+ dec dword ptr [rbp+_rc+12]
+ inv fill,r12,_rc,0xFCF3E8
+ ret
+1: inv fill,r12,_rc,0xFFFFFF
  ret
 .Ltp_item:                 # ebx = id, _rc = its box, r15 = item
  push rbx
@@ -1895,12 +1905,12 @@ PROC tp_paint,240          # rcx = dc
  mov [rbp+_r2+8],r9d
  cmp dword ptr [rip+tp_sel],0
  je 2f
- inv fill,r12,_r2,0xFBEBDD # taken whole: a number written replaces it
- jmp 3f
-2: inc dword ptr [rbp+_r2+8] # a caret
- mov eax,[rbp+_r2+8]
+ inv fill,r12,_r2,0xF5D9BF # taken whole: a number written replaces it
+2: mov eax,[rbp+_r2+8]     # the caret, after the digits
+ inc eax
  mov [rbp+_r2],eax
- inc dword ptr [rbp+_r2+8]
+ inc eax
+ mov [rbp+_r2+8],eax
  inv fill,r12,_r2,0x3A3430
 3: inv SetTextColor,r12,0x3A3430
  inv DrawTextW,r12,_t,~0,_rc,0x825
