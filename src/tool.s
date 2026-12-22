@@ -1083,8 +1083,9 @@ PROC tp_btnx
  LEAVE_
 
 # ---- the window -------------------------------------------------------------------------
-PROC tp_proc,96            # rcx = hwnd, edx = msg, r8 = wParam, r9 = lParam
- LOC _ps,0
+PROC tp_proc,160           # rcx = hwnd, edx = msg, r8 = wParam, r9 = lParam
+ LOC _ps,0                 # 72 bytes
+ LOC _rcw,80
  mov rbx,rcx
  mov r12,r8
  mov r13,r9
@@ -1092,10 +1093,28 @@ PROC tp_proc,96            # rcx = hwnd, edx = msg, r8 = wParam, r9 = lParam
  jne 2f
  mov eax,3                 # MA_NOACTIVATE
  LEAVE_
-2: cmp edx,0xF
+2: cmp edx,0x14            # WM_ERASEBKGND: the paint covers all of it
+ jne 21f
+ mov eax,1
+ LEAVE_
+21: cmp edx,0xF
  jne 3f
  inv BeginPaint,rbx,_ps
- inv tp_paint,rax
+ mov r12,rax
+ inv GetClientRect,rbx,_rcw
+ mov r13d,[rbp+_rcw+8]
+ mov r14d,[rbp+_rcw+12]
+ inv CreateCompatibleDC,r12 # drawn off screen, then put up in one go: no flicker
+ mov rsi,rax
+ inv CreateCompatibleBitmap,r12,r13,r14
+ mov rdi,rax
+ inv SelectObject,rsi,rdi
+ mov r15,rax
+ inv tp_paint,rsi
+ inv BitBlt,r12,0,0,r13,r14,rsi,0,0,0xCC0020
+ inv SelectObject,rsi,r15
+ inv DeleteObject,rdi
+ inv DeleteDC,rsi
  inv EndPaint,rbx,_ps
  xor eax,eax
  LEAVE_

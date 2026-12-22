@@ -978,6 +978,10 @@ def test_fontfind():
     print('--- font search, size typed');a=App(P('a.pdf'));a.cmd(60)
     try:
         a.cmd(11);a.cmd(11);tot0=peek(a,'fl_tot');ok(peek(a,'tp_tool')==11 and tot0>8,'text options: %d fonts'%tot0)
+        class _A: pass
+        o=_A();o.h=W.HWND(peek(a,'tp_hwnd','<Q'));o.alive=lambda:None;im=App.shot(o)
+        px=im.load();dark=sum(1 for x in range(0,im.width,2) for y in range(0,im.height,2) if sum(px[x,y])<450)
+        ok(im.width>200 and dark>150,'the options window is drawn (off screen, then put up whole): %d dark points'%dark)
         tp_click(a,6);ok(peek(a,'tp_fld')==1,'the search box takes the keys')
         for ch in 'ARIAL': a.post(0x102,ord(ch),0,.05)
         time.sleep(.3);t=peek(a,'fl_tot');ok(peek(a,'tp_flen')==5 and 1<=t<tot0,'letters narrow the list (%d of %d)'%(t,tot0))
