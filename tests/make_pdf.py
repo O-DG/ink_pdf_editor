@@ -54,9 +54,17 @@ def many(n):
     d[2]=b'<</Type/Pages/Count %d/MediaBox[0 0 400 600]/Resources<</Font<</F1 3 0 R>>>>/Kids[%s]>>'%(n,b' '.join(b'%d 0 R'%(4+2*i) for i in range(n)))
     return d
 
+def pii():                # private data on page 1, nothing on page 2
+    c1=b"BT /F1 14 Tf 72 700 Td (Name: Hong 901231-1234567 end) Tj 0 -30 Td (Tel: 010-1234-5678 or 02-123-4567) Tj 0 -30 Td (Mail: hong.gildong@example.co.kr please) Tj 0 -30 Td (Not: 123456-0000000 nor 2024-05-06) Tj ET"
+    c2=b"BT /F1 14 Tf 72 700 Td (Page two is plain: 12345) Tj ET"
+    return {1:b'<</Type/Catalog/Pages 2 0 R>>',2:b'<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 612 792]/Resources<</Font<</F1 7 0 R>>>>>>',
+    3:b'<</Type/Page/Parent 2 0 R/Contents 5 0 R>>',4:b'<</Type/Page/Parent 2 0 R/Contents 6 0 R>>',5:st(b'',c1,''),6:st(b'',c2,''),
+    7:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'}
+
 def make(folder):
     p=lambda n: os.path.join(folder, n)
     build(o, p('a.pdf'))
+    build(pii(), p('pii.pdf'))
     build(o, p('ax.pdf'), xs=True)
     build(tree, p('tree.pdf'))
     build(many(40), p('many.pdf'), xs=True)

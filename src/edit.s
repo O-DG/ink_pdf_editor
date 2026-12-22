@@ -939,6 +939,38 @@ PROC ed_highlight          # rcx = box (4 doubles)
  call tx_end
  LEAVE_
 
+# ed_mask: rcx = box (4 doubles, user space): a black box that covers what is under it. The
+#  name InkMask tells select.s (and the finishing of mask.s) that it is a mask
+PROC ed_mask               # rcx = {count, -, boxes of 4 doubles}: one stream for all
+ mov rsi,rcx
+ call tx_begin
+ STR rdx,"/InkMask << /Type /ExtGState /CA 1 /ca 1 >>"
+ inv ap_begin,+sk_extg,rdx,+sk_inkmask
+ WS "/InkMask gs 0 0 0 rg "
+ mov r12d,[rsi]
+ lea rsi,[rsi+8]
+ mov rdi,rsi
+2: test r12d,r12d
+ jz 3f
+ movsd xmm0,[rdi]
+ call wnum
+ movsd xmm0,[rdi+8]
+ call wnum
+ movsd xmm0,[rdi+16]
+ subsd xmm0,[rdi]
+ call wnum
+ movsd xmm0,[rdi+24]
+ subsd xmm0,[rdi+8]
+ call wnum
+ WS "re f\n"
+ add rdi,32
+ dec r12d
+ jmp 2b
+3: WS "Q\n"
+ call st_end
+ call tx_end
+ LEAVE_
+
 # ---- fallback font: a TrueType subset of Malgun Gothic -----------------------------
 # New glyph ids are dense: 0 = .notdef, then characters in order of appearance, then
 # the components of composite glyphs. fb_old[new] = old id, fb_uni[new] = character.

@@ -25,6 +25,7 @@
 .set K_STAMP,1
 .set K_STROKE,2
 .set K_HIGH,3
+.set K_MASK,4             # a black box that hides: /InkMask gs
 
 .data
  .p2align 3
@@ -169,6 +170,17 @@ PROC ob_parse,0x140
  je .Lob_col
  cmp eax,0x6772            # rg
  je .Lob_col
+ cmp eax,0x7367            # gs: the name InkMask makes a mask of the box that follows
+ jne 61f
+ cmp dword ptr [rbp+_d],7
+ jne .Lob_clear
+ cmp dword ptr [r14],0x4D6B6E49 # "InkM"
+ jne .Lob_clear
+ cmp dword ptr [rbp+_kind],0
+ jne .Lob_clear
+ mov dword ptr [rbp+_kind],K_MASK
+ jmp .Lob_clear
+61:
  mov [rbp+_op],eax
  cmp eax,'m'
  je .Lob_ml
@@ -1607,7 +1619,11 @@ PROC ctx_menu,96
  mov rbx,rax
  cmp dword ptr [rbp+_ob],0
  js 5f
- cmp dword ptr [rbp+_kind],K_STAMP
+ cmp dword ptr [rbp+_kind],K_MASK
+ jne 3f
+ MITEM CM_DEL,"가림 상자 지우기\tDel"
+ jmp 45f
+3: cmp dword ptr [rbp+_kind],K_STAMP
  jne 4f
  mov eax,[rbp+_ob]
  call ob_stampinfo

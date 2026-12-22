@@ -6,6 +6,7 @@
 .set M_PEN,12
 .set M_HIGH,13
 .set M_STAMP,14
+.set M_MASK,15              # covers what is private: a black box, made final (mask.s)
 .set CUR_OPEN,1            # the hands (hands.s), beside the numbers of the system's pointers
 .set CUR_SHUT,2
 .set D_NONE,0
@@ -1822,7 +1823,10 @@ PROC command               # ecx = id
  mov eax,ebx
  sub eax,M_HAND
  cmp eax,3
- ja 2f
+ jbe 80f
+ cmp ebx,M_MASK
+ jne 2f
+80:
  cmp ebx,[rip+mode]        # the tool again: its options
  jne 81f
  cmp ebx,M_HAND
@@ -2727,10 +2731,17 @@ PROC paint_overlay,64      # rcx = dc
 4: cmp dword ptr [rip+drag],D_HIGH
  jne 5f
  inv hl_rect,_rc
- lea rcx,[rbp+_rc]
+ mov esi,0xA000C9          # PATAND: a highlight shows what is under it
+ cmp dword ptr [rip+mode],M_MASK
+ jne 41f
+ mov esi,0xF00021          # PATCOPY: a mask hides it
+ xor eax,eax
+ mov [rip+ed_color],eax
+ jmp 42f
+41: lea rcx,[rbp+_rc]
  call hl_shape_c
  call ui_color
- inv CreateSolidBrush,"dword ptr [rip+ed_color]"
+42: inv CreateSolidBrush,"dword ptr [rip+ed_color]"
  mov [rbp+_pen],rax
  inv SelectObject,r12,rax
  mov [rbp+_old],rax
@@ -2738,7 +2749,7 @@ PROC paint_overlay,64      # rcx = dc
  sub r9d,[rbp+_rc]
  mov eax,[rbp+_rc+12]
  sub eax,[rbp+_rc+4]
- inv PatBlt,r12,"dword ptr [rbp+_rc]","dword ptr [rbp+_rc+4]",r9,rax,0xA000C9 # PATAND
+ inv PatBlt,r12,"dword ptr [rbp+_rc]","dword ptr [rbp+_rc+4]",r9,rax,rsi
  call .Lov_free
 5: inv paint_stamp,r12
  inv paint_sel,r12
@@ -3100,6 +3111,8 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  mov eax,D_HIGH
  cmp dword ptr [rip+mode],M_HIGH
  je 8f
+ cmp dword ptr [rip+mode],M_MASK
+ je 8f
  mov dword ptr [rip+pen_n],0
  inv pen_add,r12,r13
  mov eax,D_PEN
@@ -3362,7 +3375,19 @@ PROC on_up,48              # ecx, edx
  movsd [rbp+_box+24],xmm1
  lea rcx,[rbp+_box]
  call normbox
- lea rcx,[rbp+_box]
+ cmp dword ptr [rip+mode],M_MASK
+ jne 55f
+ movups xmm0,[rbp+_box]    # the whole box, in black
+ movups xmm1,[rbp+_box+16]
+ lea rcx,[rip+mk_box]
+ movups [rcx],xmm0
+ movups [rcx+16],xmm1
+ mov dword ptr [rip+mk_n],1
+ lea rax,[rip+ed_mask]
+ lea rcx,[rip+mk_n]
+ call do_edit
+ jmp 8f
+55: lea rcx,[rbp+_box]
  call hl_shape_u
  call ui_color
  mov ecx,[rip+ed_color]

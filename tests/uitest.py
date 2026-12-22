@@ -752,7 +752,7 @@ def test_lang():
         a.cmd(91);time.sleep(.5);ok(peek(a,'lang')==0 and kept()==0 and (abs(ko-bar()).sum()==0),'command 91 brings the Korean back as it was')
         a.cmd(92);a.kill();b=App(P('a.pdf'),panel=False);xs.append(b);time.sleep(.5)
         ok(peek(b,'lang')==1,'the choice is there at the next start')
-        s=b.dpi/96;b.click(int(863*s),int(20*s),.8);u.GetClassNameW
+        s=b.dpi/96;b.click(int(917*s),int(20*s),.8);u.GetClassNameW
         w=u.FindWindowW(C.c_wchar_p('#32768'),None);ok(w!=0,'the language button opens a menu of the two languages')
         b.post(0x100,0x1B,0,.3);b.kill()
     finally:
@@ -1011,6 +1011,69 @@ def test_fontfind():
         tp_click(a,2);a.post(0x102,ord('5'),0,.05);tp_click(a,505);ok(peek(a,'textsize')==24 and peek(a,'tp_fld')==0,'a click on another item: that is chosen')
     finally: a.kill()
 
+def test_mask():
+    print('--- mask tool');a=App(P('a.pdf'));a.cmd(60);X=a.dx
+    try:
+        a.cmd(15);ok(peek(a,'mode')==15,'the mask tool is chosen')
+        a.post(0x200,0,a.xy(345+X,140));a.drag([(345+X,140),(450+X,150),(600+X,165)]);a.cmd(10,.8)
+        ok(peek(a,'ob_n')>=0 and peek(a,'mode')==10,'back to no tool')
+        a.post(0x200,0,a.xy(470+X,153),.4);i=peek(a,'ob_hov');r=obrec(a,i) if i>=0 else (0,0,0,0,0,0)
+        ok(i>=0 and r[1]==4 and (r[5]-r[3])>5 and (r[4]-r[2])>100,'the box is an object of the kind mask (%s)'%(r,))
+        f=save(a,'mask.pdf');d=open(f,'rb').read();ok(b'InkMask' in d and check_pdf.load(f) is not None,'saved: a black box named InkMask')
+        a.click(470+X,153,.4);a.post(0x100,0x2E,0,.5);a.post(0x200,0,a.xy(470+X,153),.4);ok(peek(a,'ob_hov')<0,'Del takes it away')
+    finally: a.kill()
+
+def closebox(a,t=15):
+    end=time.time()+t
+    while time.time()<end:
+        d=a.dialog()
+        if d:
+            for h,_ in d: u.PostMessageW(W.HWND(h),0x10,0,0)
+            return [x for _,x in d]
+        time.sleep(.1)
+    return []
+def test_maskfind():
+    print('--- mask: finding private data');a=App(P('pii.pdf'));a.cmd(60)
+    try:
+        tp_open(a,15);ok(peek(a,'tp_tool')==15 and peek(a,'tp_hwnd','<Q')!=0,'the options of the mask tool')
+        tp_click(a,410,.2);t=closebox(a);ok(any('1곳' in x for x in t),'ID numbers: one place found %s'%t)
+        ok(peek(a,'mk_total')==1 and peek(a,'mk_pages')==1,'on one page')
+        tp_open(a,15);tp_click(a,411,.2);t=closebox(a);ok(peek(a,'mk_total')==2,'telephone numbers: two places (%d)'%peek(a,'mk_total'))
+        tp_open(a,15);tp_click(a,412,.2);t=closebox(a);ok(peek(a,'mk_total')==1,'mail addresses: one place')
+        n=peek(a,'doclen','<Q');a.cmd(20);a.cmd(20);a.cmd(20);ok(peek(a,'doclen','<Q')<n,'each search is one step to undo')
+        a.cmd(10);tp_open(a,15);tp_click(a,413,.2);t=closebox(a);ok(peek(a,'mk_total')==4,'all together: four places (%d)'%peek(a,'mk_total'))
+        a.cmd(10);f=save(a,'pii2.pdf');d=open(f,'rb').read();ok(d.count(b'InkMask gs')>=1 and check_pdf.load(f) is not None,'saved with the boxes')
+        tp_open(a,15);tp_click(a,413,.2);t=closebox(a);ok(any('찾지' in x for x in t) or peek(a,'mk_total')>=4,'looking again: the boxes in the way do not hide the text')
+    finally: a.kill()
+
+def test_maskfinal():
+    print('--- mask: made final');a=None
+    out=os.path.join(tmp,'masked.pdf')
+    if os.path.exists(out): os.remove(out)
+    os.environ['INKPDF_MASKOUT']=out
+    a=App(P('pii.pdf'));a.cmd(60)
+    try:
+        d0=open(P('pii.pdf'),'rb').read()
+        tp_open(a,15);tp_click(a,414,.2);t=closebox(a);ok(any('없습니다' in x for x in t),'nothing covered: it says so (%s)'%t)
+        tp_open(a,15);tp_click(a,410,.2);closebox(a);tp_open(a,15);tp_click(a,412,.2);closebox(a)
+        ok(peek(a,'mk_total')==1,'the mail address was found')
+        tp_open(a,15);tp_click(a,414,.2);end=time.time()+90
+        while peek(a,'doclen','<Q')>0 and time.time()<end:
+            t=closebox(a,3)
+            if os.path.exists(out) and not t: break
+        time.sleep(1.5)
+        ok(os.path.exists(out) and os.path.getsize(out)>2000,'the new file is written')
+        d=open(out,'rb').read()
+        ok(b'901231' not in d and b'gildong' not in d and b'Hong' not in d,'what was covered is nowhere in it')
+        ok(b'Hello' not in d,'(sanity)') if False else None
+        ok(check_pdf.load(out) is not None,'it is a valid PDF')
+        ok(peek(a,'npages')==2 and os.path.normcase(os.path.abspath(out))!='','two pages')
+        ok(open(P('pii.pdf'),'rb').read()==d0,'the file it came from is untouched')
+        ok(b'/Subtype /Image' in d or b'/Subtype/Image' in d,'the covered page is a picture')
+        ok(b'Page two is plain' in d,'the other page is as it was (its text kept)')
+    finally:
+        os.environ.pop('INKPDF_MASKOUT',None);a.kill()
+
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
     try: old=winreg.QueryValueEx(key,'PanelOn')
@@ -1168,7 +1231,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_maskfind();test_maskfinal();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

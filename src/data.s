@@ -76,6 +76,7 @@ sk_font: .asciz "Font"
 sk_extg: .asciz "ExtGState"
  .byte 0
 sk_inkgs: .asciz "InkGS"
+sk_inkmask: .asciz "InkMask"
  .byte 0
 sk_contents: .asciz "Contents"
  .byte 0
@@ -177,6 +178,7 @@ buttons:
  BTN 12,46,0xE76D,"펜"
  BTN 13,50,0xE7E6,"형광펜"
  BTN 14,46,0xEE56,"도장"
+ BTN 15,54,0xED1A,"마스킹"
  BTN 0,11,0,""
  BTN 20,54,0xE7A7,"실행취소"
  BTN 21,54,0xE7A6,"다시실행"

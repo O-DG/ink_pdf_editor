@@ -496,7 +496,23 @@ PROC im_file,16            # rcx = path: copy all pages of that file, append the
  # the pages get their numbers first, so links between them survive
 7: cmp ebx,[rip+leafn]
  jae 9f
+ mov rax,[rip+im_skip]     # pages the mask finishing replaces: not copied, nothing points to them
+ test rax,rax
+ jz 71f
+ mov ecx,ebx
+ sub ecx,r15d
+ cmp byte ptr [rax+rcx],0
+ je 71f
  mov eax,ebx
+ call leaf_ptr
+ mov edx,[rax+L_NUM]
+ test edx,edx
+ jz 72f
+ mov rcx,[rip+im_map]
+ mov dword ptr [rcx+rdx*4],-1
+72: inc ebx
+ jmp 7b
+71: mov eax,ebx
  call leaf_ptr
  mov rsi,rax
  mov edx,[rsi+L_NUM]

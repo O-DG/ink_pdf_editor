@@ -77,7 +77,13 @@ PROC worker,32
  call do_load
  mov [rip+load_hr],eax
  inv SetEvent,[rip+ev_done]
-4: call pick_job
+4: cmp dword ptr [rip+cmd_mask],0 # a page of the mask finishing (mask.s): drawn at once
+ je 5f
+ mov dword ptr [rip+cmd_mask],0
+ call mk_render
+ inv SetEvent,[rip+ev_done]
+ jmp 3b
+5: call pick_job
  test eax,eax
  jz 2b
  call do_render
@@ -607,6 +613,8 @@ PROC do_render,80
  jmp 5f
 3: cmp dword ptr [rip+j_kind],3
  je .Ldr_cover
+ cmp dword ptr [rip+j_kind],4
+ je .Ldr_mask
  call .Ldr_slot
  # rbx = slot to fill; failures are cached as empty slots so they are not retried
  mov eax,[rip+j_page]
@@ -652,6 +660,17 @@ PROC do_render,80
  inv GlobalFree,[rbp+_hg]
 5: inv LeaveCriticalSection,+g_lock
  inv PostMessageW,[rip+hwnd],WM_RENDERED,0,0
+ LEAVE_
+.Ldr_mask:                 # the picture of a page for the mask finishing: handed over whole
+ mov rax,[rbp+_hg]
+ cmp dword ptr [rbp+_ok],0
+ jne 1f
+ test rax,rax
+ jz 1f
+ inv GlobalFree,rax
+ xor eax,eax
+1: mov [rip+mk_hg],rax
+ inv LeaveCriticalSection,+g_lock
  LEAVE_
 .Ldr_cover:                # the picture goes to a file of its own, not to a slot
  mov rax,[rip+cv_jhash]

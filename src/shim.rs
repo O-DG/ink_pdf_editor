@@ -28,6 +28,7 @@ core::arch::global_asm!(
     include_str!("lang_tab.s"),
     include_str!("pick.s"),
     include_str!("tool.s"),
+    include_str!("mask.s"),
     include_str!("hands.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),

@@ -698,6 +698,20 @@ tp_wpx: .long 0
  add r13d,[rip+tp_rh]
 .endm
 # a row of n items: ids id0.., each w DIP wide with gap DIP between, h DIP high
+.macro TPWORD id,s         # a button with words, as wide as the window
+ SCALE eax,28
+ mov [rip+tp_rh],eax
+ mov ecx,\id
+ mov edx,[rip+tp_pad]
+ mov r8d,[rip+tp_wpx]
+ sub r8d,edx
+ sub r8d,edx
+ STR r9,"\s"
+ call tp_put
+ add r13d,[rip+tp_rh]
+ SCALE eax,6
+ add r13d,eax
+.endm
 .macro TPROW id0,n,w,gap,h,texts=0
  SCALE eax,\h
  mov [rip+tp_rh],eax
@@ -731,6 +745,17 @@ PROC tp_layout
  SCALE eax,TP_W
  mov [rip+tp_wpx],eax
  SCALE r13d,10
+ cmp dword ptr [rip+tp_tool],M_MASK
+ jne 02f
+ TPLABEL "개인정보 찾아 가리기"
+ TPWORD 410,"주민등록번호"
+ TPWORD 411,"전화번호"
+ TPWORD 412,"이메일 주소"
+ TPWORD 413,"모두 찾아 가리기"
+ TPLABEL "가린 곳을 확정"
+ TPWORD 414,"확정하여 저장..."
+ jmp 8f
+02:
  cmp dword ptr [rip+tp_tool],M_TEXT
  jne 3f
  TPLABEL "글꼴"
@@ -1442,7 +1467,14 @@ PROC tp_do                 # ecx = id pressed
  call color_pick
  call tp_save
  LEAVE_
-4: lea eax,[rbx-500]       # text size
+4: lea eax,[rbx-410]       # the mask tool: look for what is private, make the boxes final
+ cmp eax,4
+ ja 40f
+ call tp_close
+ mov ecx,ebx
+ call mk_action
+ LEAVE_
+40: lea eax,[rbx-500]      # text size
  cmp eax,7
  ja 41f
  lea rcx,[rip+tp_tsizes]
@@ -1679,8 +1711,9 @@ PROC tp_paint,240          # rcx = dc
  dec dword ptr [rbp+_rc+12]
  inv fill,r12,_rc,rdi
  jmp .Ltp_done
-5: cmp ebx,400             # a button with words
- jne 6f
+5: lea eax,[rbx-400]       # a button with words
+ cmp eax,19
+ ja 6f
  call .Ltp_frame
  inv SetTextColor,r12,0x3A3430
  mov rcx,[r15+24]
