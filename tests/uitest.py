@@ -1142,6 +1142,19 @@ def test_clipcopy():
     finally:
         a.kill();clip_set(old)
 
+def test_drawhl():
+    print('--- a dragged selection is highlighted');a=App(P('img.pdf'));a.cmd(60);X=a.dx
+    try:
+        a.drag([(300+X,100),(500+X,250),(520+X,470)]);a.post(0x200,0,a.xy(900,900),.6)
+        ok(peek(a,'cs_n')==1,'the drag chose the text and the picture')
+        f=r'%s\hl.png'%tempfile.gettempdir();a.shot(f)
+        from PIL import Image
+        im=Image.open(f).convert('RGB');W,H=im.size;sc=a.dpi/96
+        blue=lambda p:p[2]>230 and 190<p[0]<200 and p[1]>200 or (p[0]<190 and p[2]>230 and p[1]>200)
+        n=sum(1 for x in range(int(340*sc),int(500*sc)) for y in range(int(170*sc),int(195*sc)) if im.getpixel((x,y))[2]>230 and im.getpixel((x,y))[0]<190)
+        os.remove(f);ok(n>300,'the line is tinted blue (%d pixels)'%n)
+    finally: a.kill()
+
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
     try: old=winreg.QueryValueEx(key,'PanelOn')
@@ -1299,7 +1312,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_clipcopy();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_clipcopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

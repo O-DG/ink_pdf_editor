@@ -337,10 +337,78 @@ PROC pk_paint,64
  call .Lpk_box
 41: inc r13d
  jmp 4b
-5: call cs_valid           # text and pictures chosen
+5: call cs_valid           # text and pictures chosen: tinted like a highlight
  test eax,eax
  jz 6f
- xor r13d,r13d
+ inv analyze,"dword ptr [rip+cs_page]"
+ test eax,eax
+ jz 74f
+ inv CreateSolidBrush,0xFFD9A8
+ mov [rbp+_pen],rax
+ inv SelectObject,r12,rax
+ mov [rbp+_old],rax
+ xor esi,esi
+ mov ebx,[rip+nruns]
+ add ebx,[rip+nimg]
+85: cmp esi,ebx
+ jae 86f
+ cmp esi,[rip+nruns]
+ jae 81f
+ lea rdx,[rip+runlist]
+ mov rax,[rdx+rsi*8]
+ inc esi
+ cmp dword ptr [rax+R_LEN],0
+ je 85b
+ add rax,R_BOX
+ jmp 82f
+81: mov eax,esi
+ sub eax,[rip+nruns]
+ shl eax,5
+ lea rdx,[rip+imglist]
+ add rax,rdx
+ inc esi
+82: mov rdi,rax
+ call cs_inany
+ test eax,eax
+ jz 85b
+ movsd xmm0,[rdi]
+ movsd xmm1,[rdi+8]
+ push rbx
+ mov ebx,[rip+cs_page]
+ call user2client
+ pop rbx
+ mov [rbp+_rc],eax
+ mov [rbp+_rc+4],edx
+ movsd xmm0,[rdi+16]
+ movsd xmm1,[rdi+24]
+ push rbx
+ mov ebx,[rip+cs_page]
+ call user2client
+ pop rbx
+ mov [rbp+_rc+8],eax
+ mov [rbp+_rc+12],edx
+ mov eax,[rbp+_rc]
+ mov ecx,[rbp+_rc+8]
+ cmp eax,ecx
+ jle 83f
+ mov [rbp+_rc],ecx
+ mov [rbp+_rc+8],eax
+83: mov eax,[rbp+_rc+4]
+ mov ecx,[rbp+_rc+12]
+ cmp eax,ecx
+ jle 84f
+ mov [rbp+_rc+4],ecx
+ mov [rbp+_rc+12],eax
+84: mov r9d,[rbp+_rc+8]
+ sub r9d,[rbp+_rc]
+ mov eax,[rbp+_rc+12]
+ sub eax,[rbp+_rc+4]
+ inv PatBlt,r12,"dword ptr [rbp+_rc]","dword ptr [rbp+_rc+4]",r9,rax,0xA000C9
+ jmp 85b
+86: inv SelectObject,r12,[rbp+_old]
+ inv DeleteObject,[rbp+_pen]
+ jmp 6f
+74: xor r13d,r13d          # (the page could not be read: frames instead)
 7: cmp r13d,[rip+cs_n]
  jae 6f
  mov eax,r13d
