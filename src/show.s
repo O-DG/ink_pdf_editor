@@ -31,7 +31,8 @@ pv_row:
  sub edx,eax
  mov ecx,2
  cmp edx,ecx
- cmovl ecx,edx
+ jge 9f
+ mov ecx,1                 # the last one alone (and never none, without a document)
 9: ret
 # pv_two: ZF clear when the pages stand in pairs now
 pv_two:
@@ -41,10 +42,12 @@ pv_two:
  ret
 1: cmp eax,eax
  ret
-# pv_one: ZF clear when one row shows at a time
+# pv_one: ZF clear when one row shows at a time (without a document there is none)
 pv_one:
  cmp dword ptr [rip+ov_on],0
  jne 1f
+ cmp dword ptr [rip+npages],0
+ je 1f
  test dword ptr [rip+pv_mode],PV_ROW
  ret
 1: cmp eax,eax
@@ -659,12 +662,23 @@ PROC show_cursor
  inv LoadCursorW,0,32512
 1: inv SetCursor,rax
  LEAVE_
-PROC show_paint,176
+PROC show_paint,208
  LOC _ps,0
  LOC _r,80
  LOC _bi,96
+ LOC _sc,176
+ LOC _bm,184
+ LOC _old,192
  inv BeginPaint,[rip+show_hwnd],_ps
+ mov [rbp+_sc],rax         # all of it at once: the number does not flicker over the page
  mov r12,rax
+ inv CreateCompatibleDC,r12
+ mov r13,rax
+ inv CreateCompatibleBitmap,r12,"dword ptr [rip+show_w]","dword ptr [rip+show_h]"
+ mov [rbp+_bm],rax
+ inv SelectObject,r13,rax
+ mov [rbp+_old],rax
+ mov r12,r13
  xor eax,eax
  mov [rbp+_r],rax
  mov eax,[rip+show_w]
@@ -763,7 +777,11 @@ PROC show_paint,176
  inv SelectObject,r12,[rip+font_ui]
  inv SetTextColor,r12,0xFFFFFF
  inv DrawTextW,r12,+show_t,~0,_r,0x25
-8: inv EndPaint,[rip+show_hwnd],_ps
+8: inv BitBlt,[rbp+_sc],0,0,"dword ptr [rip+show_w]","dword ptr [rip+show_h]",r12,0,0,0xCC0020
+ inv SelectObject,r12,[rbp+_old]
+ inv DeleteObject,[rbp+_bm]
+ inv DeleteDC,r12
+ inv EndPaint,[rip+show_hwnd],_ps
  LEAVE_
 PROC show_key              # ecx = virtual key
  mov ebx,ecx

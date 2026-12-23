@@ -344,6 +344,20 @@ def test_pageview():
         a.cmd(60);a.cmd(60);n0=peek(a,'npages');a.cmd(88,1);ok(peek(a,'npages') in(n0,n0-1),'deleting a page');closebox(a,1)
         r=winreg.QueryValueEx(_pk,'PageView')[0];ok(r==2,'the choice is kept')
     finally: a.kill()
+    bad=[]
+    for m in range(8):                 # every view kept: a start without a document, and the last one closed
+        winreg.SetValueEx(_pk,'PageView',0,winreg.REG_DWORD,m)
+        for f in(None,P('a.pdf')):
+            a=None
+            try:
+                a=App(f,panel=False)
+                if f: a.cmd(36,.6)
+                a.alive()
+                if peek(a,'npages'): bad.append((m,'still open'))
+            except (AssertionError,SystemExit): bad.append((m,'closing' if f else 'starting'))
+            finally:
+                if a: a.kill()
+    ok(not bad,'every view: starts without a document, and the last tab closes %s'%bad);winreg.SetValueEx(_pk,'PageView',0,winreg.REG_DWORD,2)
     a=App(P('a.pdf'),panel=False)
     try:
         ok(peek(a,'pv_mode')==2 and peek(a,'vis0')==peek(a,'vis1')==0,'and there at the next start')
