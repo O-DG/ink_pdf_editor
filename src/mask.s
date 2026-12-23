@@ -1084,16 +1084,9 @@ PROC mk_final
  inv ob_ensure,r13
  test eax,eax
  jz 3f
- xor ecx,ecx
- lea rdx,[rip+ob_list]
-21: cmp ecx,[rip+ob_n]
- jae 3f
- cmp dword ptr [rdx+OB_KIND],K_MASK
- je 22f
- add rdx,OB_SIZE
- inc ecx
- jmp 21b
-22: lea rax,[rip+mk_skip]
+ cmp dword ptr [rip+ob_mask],0
+ je 3f
+ lea rax,[rip+mk_skip]
  mov byte ptr [rax+r13],1
  lea rax,[rip+mk_mpg]
  mov [rax+r12*4],r13d

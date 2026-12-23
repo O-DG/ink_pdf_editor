@@ -1757,6 +1757,20 @@ PROC command               # ecx = id
  jne 2f
  call goto_dialog
  jmp 9f
+2: cmp ebx,110             # print, convert
+ jne 2f
+ call pr_cmd
+ jmp 9f
+2: cmp ebx,111
+ jne 2f
+ call ex_menu
+ jmp 9f
+2: lea eax,[rbx-112]
+ cmp eax,7
+ ja 2f
+ mov ecx,eax
+ call ex_cmd
+ jmp 9f
 2: lea eax,[rbx-95]        # the mask tool: look for what is private, make the boxes final
  cmp eax,4
  ja 2f

@@ -32,6 +32,7 @@
  .globl ob_n,ob_sel,ob_hov,ob_page,space_on,ob_selnum,ob_list
 ob_page: .long -1
 ob_gen: .long -1
+ob_mask: .long 0           # a mask is on the page (also one past the end of ob_list)
 ob_n: .long 0
 ob_hov: .long -1
 ob_sel: .long -1           # index in ob_list (page ob_page)
@@ -179,6 +180,7 @@ PROC ob_parse,0x140
  cmp dword ptr [rbp+_kind],0
  jne .Lob_clear
  mov dword ptr [rbp+_kind],K_MASK
+ mov dword ptr [rip+ob_mask],1
  jmp .Lob_clear
 61:
  mov [rbp+_op],eax
@@ -502,6 +504,7 @@ PROC ob_dip,32
 # ob_scan_g (guarded): the objects of the analysed page into ob_list
 PROC ob_scan_g
  mov dword ptr [rip+ob_n],0
+ mov dword ptr [rip+ob_mask],0
  mov dword ptr [rip+ob_mode],0
  mov rax,[rip+pg_ptr]
  DGETR Contents
@@ -1732,6 +1735,8 @@ PROC ctx_menu,96
  MITEM 35,"전체보기\tG"
  MITEM 73,"찾기(&F)...\tCtrl+F"
  MITEM 89,"쪽 번호로 이동(&G)...\tCtrl+G"
+ MITEM 110,"인쇄(&N)...\tCtrl+P"
+ MITEM 111,"다른 형식으로 변환(&X)...\tCtrl+E"
  MITEM 82,"이 쪽을 그림으로 복사(&C)\tCtrl+Shift+A"
  MITEM 93,"단축키 보기(&H)\tF1"
  xor esi,esi               # checked while it shows

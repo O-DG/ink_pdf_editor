@@ -39,6 +39,10 @@ hk_list:
  .asciz "다른 이름으로 저장"
  .asciz "Ctrl+M"
  .asciz "병합"
+ .asciz "Ctrl+P"
+ .asciz "인쇄"
+ .asciz "Ctrl+E"
+ .asciz "다른 형식으로 변환"
  .asciz "Ctrl+W"
  .asciz "탭 닫기"
  .asciz "Ctrl+Tab"
@@ -110,7 +114,7 @@ hk_list:
  .asciz "F1"
  .asciz "단축키 보기"
  .byte 0xFF
-.set HK_COL,20             # rows in a column
+.set HK_COL,21             # rows in a column
 
 .data
  .p2align 3
@@ -220,10 +224,9 @@ shot_whole:
  cvtss2sd xmm0,dword ptr [rax+rbx*4]
  movsd [rip+shot_box+24],xmm0
  ret
-# shot_page: ecx = page, shot_box = part of it -> eax = 1, shot_px, shot_w, shot_h
-PROC shot_page
+# pg_pixels: ecx = page -> rax = all of it drawn at shot_dpi (as mk_pixels gives it), or 0
+PROC pg_pixels
  mov ebx,ecx
- call shot_drop
  mov [rip+mk_rpage],ebx
  mov rax,[rip+pgw]
  cvtss2sd xmm6,dword ptr [rax+rbx*4]
@@ -252,6 +255,14 @@ PROC shot_page
  mov [rip+mk_rw],eax
  mov [rip+mk_rh],ecx
  call mk_pixels
+ LEAVE_
+8: xor eax,eax
+ LEAVE_
+# shot_page: ecx = page, shot_box = part of it -> eax = 1, shot_px, shot_w, shot_h
+PROC shot_page
+ mov ebx,ecx
+ call shot_drop
+ inv pg_pixels,rbx
  test rax,rax
  jz 8f
  mov r12,rax

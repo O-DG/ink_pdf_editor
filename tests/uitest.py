@@ -126,6 +126,8 @@ def peek(a,name,fmt='<i'):
     C.windll.psapi.EnumProcessModulesEx(h,m,32,C.byref(n),3)
     b=C.create_string_buffer(struct.calcsize(fmt));C.windll.kernel32.ReadProcessMemory(h,C.c_void_p(m[0]+SYM[name]),b,len(b),None)
     return struct.unpack(fmt,b.raw)[0]
+def at(a,p,fmt):
+    b=C.create_string_buffer(struct.calcsize(fmt));C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(p),b,len(b),None);return struct.unpack(fmt,b.raw)[0]
 def poke(a,name,v,fmt='<i'):
     m=(C.c_void_p*4)();n=W.DWORD();h=C.c_void_p(int(a.p._handle))
     C.windll.psapi.EnumProcessModulesEx(h,m,32,C.byref(n),3);b=struct.pack(fmt,v)
@@ -276,7 +278,7 @@ def test_bar():
     resize(a,int(1400*sc));ok(peek(a,'tb_compact')==0 and peek(a,'barh')==round(54*sc),'wide window: icons with names')
     resize(a,int(690*sc));H=peek(a,'barh')//2;over=peek(a,'tb_total')-peek(a,'clientw')
     ok(peek(a,'tb_compact')==1 and peek(a,'barh')==round(40*sc),'narrow window: icons only, lower bar')
-    p0=peek(a,'pan_on');a.click(int((6+34*4+7+17)*sc),H);ok(peek(a,'pan_on')==1-p0,'a tap on an icon runs it');a.cmd(60)
+    p0=peek(a,'pan_on');a.click(int((6+34*6+7+17)*sc),H);ok(peek(a,'pan_on')==1-p0,'a tap on an icon runs it');a.cmd(60)
     resize(a,int(480*sc));over=peek(a,'tb_total')-peek(a,'clientw');ok(over>0,'480: the bar is wider than the window')
     m0=peek(a,'mode');a.drag([(400,H),(370,H),(340,H),(310,H),(280,H)],hold=.3,dt=.03)
     ok(peek(a,'tb_scroll')==min(120,over) and peek(a,'mode')==m0,'slow swipe moves the bar by the distance, runs nothing')
@@ -752,7 +754,7 @@ def test_lang():
         a.cmd(91);time.sleep(.5);ok(peek(a,'lang')==0 and kept()==0 and (abs(ko-bar()).sum()==0),'command 91 brings the Korean back as it was')
         a.cmd(92);a.kill();b=App(P('a.pdf'),panel=False);xs.append(b);time.sleep(.5)
         ok(peek(b,'lang')==1,'the choice is there at the next start')
-        s=b.dpi/96;b.click(int(1025*s),int(20*s),.8);u.GetClassNameW
+        s=b.dpi/96;b.click(int(1117*s),int(20*s),.8);u.GetClassNameW
         w=u.FindWindowW(C.c_wchar_p('#32768'),None);ok(w!=0,'the language button opens a menu of the two languages')
         b.post(0x100,0x1B,0,.3);b.kill()
     finally:
@@ -1035,6 +1037,156 @@ def test_mask():
         a.click(470+X,153,.4);a.post(0x100,0x2E,0,.5);a.post(0x200,0,a.xy(470+X,153),.4);ok(peek(a,'ob_hov')<0,'Del takes it away')
     finally: a.kill()
 
+def wait_for(a,f,t=40):
+    end=time.time()+t
+    while time.time()<end:
+        a.alive()
+        if f(): return True
+        time.sleep(.1)
+    return False
+def with_env(k,v,pdf):
+    os.environ[k]=v
+    try: return App(P(pdf))
+    finally: os.environ.pop(k)
+def def_printer():
+    b=C.create_unicode_buffer(300);n=W.DWORD(300);return b.value if C.WinDLL('winspool.drv').GetDefaultPrinterW(b,C.byref(n)) else ''
+def test_print():
+    """Windows may make the printer used last the default one: put back what it was"""
+    d=def_printer()
+    try: print_tests()
+    finally:
+        time.sleep(1)
+        if d and def_printer()!=d: C.WinDLL('winspool.drv').SetDefaultPrinterW(d)
+def print_tests():
+    """Never on paper: the printer of Windows that writes a PDF, into a file of ours"""
+    print('--- printing');out=os.path.join(tmp,'printed.pdf')
+    if subprocess.run(['powershell','-NoProfile','-Command',"if(-not(Get-Printer -Name 'Microsoft Print to PDF' -EA SilentlyContinue)){exit 3}"]).returncode: print('skip  this Windows has no printer that writes a PDF')
+    else:
+        a=with_env('INKPDF_PRINTOUT',out,'a.pdf')
+        try:
+            n=peek(a,'doclen','<Q');N=peek(a,'npages');a.cmd(110,.3)
+            ok(wait_for(a,lambda:peek(a,'pr_done')==N and not peek(a,'jb_wnd','<Q')),'every page went to the printer (%d of %d)'%(peek(a,'pr_done'),N))
+            def pages():
+                try: return len(re.findall(rb'/Type\s*/Page\b',open(out,'rb').read()))
+                except OSError: return -1
+            wait_for(a,lambda:pages()==N,20);ok(pages()==N,'and that many came out (%d)'%pages())
+            ok(u.IsWindowEnabled(W.HWND(u.GetAncestor(a.h,2))) and peek(a,'doclen','<Q')==n,'the window is free again, the document as it was')
+        finally: a.kill()
+        a=with_env('INKPDF_PRINTOUT',os.path.join(tmp,'stopped.pdf'),'many.pdf')
+        try:
+            u.PostMessageW(a.h,0x111,110,0);ok(wait_for(a,lambda:peek(a,'pr_done')>0,20),'a long one is on its way')
+            poke(a,'jb_stop',1);wait_for(a,lambda:not peek(a,'jb_wnd','<Q'),20);ok(0<peek(a,'pr_done')<40,'cancelled in the middle (%d pages)'%peek(a,'pr_done'))
+        finally: a.kill()
+    a=App(P('a.pdf'))
+    try:
+        u.PostMessageW(a.h,0x111,110,0);t=wait_for(a,lambda:a.dialog(),25);ok(t,'without a file given: the print dialog of Windows')
+        time.sleep(3);closebox(a);ok(wait_for(a,lambda:not a.dialog(),10) and peek(a,'pr_done')==0,'closed: nothing printed')
+    finally: a.kill()
+
+def convert(a,k,out):
+    n=peek(a,'ex_done');a.post(0x111,112+k,0,.1);return wait_for(a,lambda:peek(a,'ex_done')==n+1 or (not peek(a,'jb_wnd','<Q') and a.dialog() and peek(a,'ex_err'))) and peek(a,'ex_done')==n+1
+def ooxml(f):
+    import zipfile,xml.dom.minidom as M
+    z=zipfile.ZipFile(f);assert z.testzip() is None;d={n:z.read(n) for n in z.namelist()}
+    for n,b in d.items():
+        if n.endswith(('.xml','.rels')): M.parseString(b)
+    for n,b in d.items():             # what a part points at is there
+        if n.endswith('.rels'):
+            base=os.path.dirname(os.path.dirname(n))
+            for t in re.findall(rb'Target=[\'"]([^\'"]+)',b):
+                t=t.decode();q=t[1:] if t[0]=='/' else os.path.normpath(os.path.join(base,t)).replace('\\','/')
+                assert q in d,(n,t)
+    return d
+def cfb(f):
+    """the streams of a compound file, by name"""
+    b=open(f,'rb').read();assert b[:8]==bytes.fromhex('d0cf11e0a1b11ae1')
+    ss=1<<struct.unpack_from('<H',b,30)[0];U=lambda x:struct.unpack('<%dI'%(len(x)//4),x);sec=lambda i:b[(i+1)*ss:(i+2)*ss]
+    nf,dr,mf,nm=(struct.unpack_from('<I',b,o)[0] for o in(44,48,60,64));fat=[]
+    for i in struct.unpack_from('<109I',b,76)[:nf]: fat+=U(sec(i))
+    def chain(i):
+        r=b''
+        while i<0xFFFFFFFA: r+=sec(i);i=fat[i]
+        return r
+    D=chain(dr);mini=U(chain(mf)) if nm else ();E=[]
+    for i in range(0,len(D),128):
+        e=D[i:i+128];l=struct.unpack_from('<H',e,64)[0]
+        if l: E.append((e[:l-2].decode('utf-16le'),e[66],struct.unpack_from('<I',e,116)[0],struct.unpack_from('<Q',e,120)[0]))
+    ms=chain(E[0][2]);r={}
+    for n,t,st,z in E:
+        if t!=2: continue
+        if z>=4096: r[n]=chain(st)[:z]
+        else:
+            q=b''
+            while st<0xFFFFFFFA: q+=ms[st*64:st*64+64];st=mini[st]
+            r[n]=q[:z]
+    return r
+def hwprec(b):
+    p=0;r=[]
+    while p<len(b):
+        v=struct.unpack_from('<I',b,p)[0];p+=4;z=v>>20
+        if z==4095: z=struct.unpack_from('<I',b,p)[0];p+=4
+        assert p+z<=len(b);r.append((v&1023,b[p:p+z]));p+=z
+    return r
+def test_export():
+    print('--- converting to documents');T=os.path.join(tmp,'conv.out')
+    a=with_env('INKPDF_EXPORTOUT',T,'pii.pdf')
+    try:
+        n=peek(a,'doclen','<Q');txt=['Hong 901231','홍길동','Page two is plain: 12345']
+        a.click(300,300);a.cmd(60)
+        ok(convert(a,0,T),'to Word');d=ooxml(T);x=d['word/document.xml'].decode();ok(all(t in x for t in txt),'docx: the text of both pages');ok(x.count('<w:sectPr')>=1,'with the size of its pages')
+        ok(convert(a,1,T),'to PowerPoint');d=ooxml(T);x=[d['ppt/slides/slide%d.xml'%i].decode() for i in(1,2)];ok(txt[0] in x[0] and txt[1] in x[0] and txt[2] in x[1] and txt[2] not in x[0],'pptx: a slide for each page, with its text')
+        ok(convert(a,2,T),'to Excel');d=ooxml(T);x=[d['xl/worksheets/sheet%d.xml'%i].decode() for i in(1,2)];ok(txt[0] in x[0] and txt[2] in x[1],'xlsx: a sheet for each page')
+        ok(convert(a,3,T),'to Hangul');d=cfb(T);ok(d['FileHeader'][:17]==b'HWP Document File' and len(d['FileHeader'])==256,'hwp: its header')
+        R=hwprec(d['Section0']);x=''.join(b.decode('utf-16le','replace') for t,b in R if t==0x43);ok(all(t in x for t in txt),'hwp: the text of both pages')
+        H=[b for t,b in R if t==0x42];ok(struct.unpack_from('<I',H[-1])[0]>>31==1 and not any(t==0x43 and len(b)==2 for t,b in R),'hwp: the last paragraph is marked, an empty one has no text record')
+        I=hwprec(d['DocInfo']);m=struct.unpack('<18I',[b for t,b in I if t==0x11][0]);ok([m[i] for i in(8,9,10,13,14)]==[sum(t==q for t,_ in I) for q in(0x14,0x15,0x16,0x19,0x1A)],'hwp: as many looks as it says');cs,ps=m[9],m[13]
+        ok(all(struct.unpack_from('<H',b,8)[0]<ps for b in H) and all(struct.unpack_from('<I',b,i+4)[0]<cs for t,b in R if t==0x44 for i in range(0,len(b),8)),'hwp: every look used is there')
+        ok(peek(a,'doclen','<Q')==n and peek(a,'hist_i')==peek(a,'saved_i') and not os.path.exists(T+'~inkpdf.tmp'),'the document is as it was, nothing left behind')
+    finally: a.kill()
+    a=with_env('INKPDF_EXPORTOUT',T,'pii.pdf');a.cmd(60)
+    try:
+        tp_open(a,15);tp_click(a,413,.2);closebox(a);a.cmd(9);bad=[t.encode(c) for t in('901231','1234-5678','gildong') for c in('utf-8','utf-16le')]
+        for k,e in enumerate('docx pptx xlsx hwp'.split()):
+            ok(convert(a,k,T) and peek(a,'ex_nmask')==1,'a page with masks to '+e);d=cfb(T) if e=='hwp' else ooxml(T)
+            ok(not any(t in b for t in bad for b in d.values()),e+': nothing of what is covered is in the file')
+            ok(any(t in b for t in('Page two'.encode(),'Page two'.encode('utf-16le')) for b in d.values()),e+': the text of the other page is')
+    finally: a.kill()
+    a=with_env('INKPDF_EXPORTOUT',T,'img.pdf')
+    try:
+        for k,e in enumerate('docx pptx xlsx hwp'.split()):
+            ok(convert(a,k,T),'a page with a picture to '+e)
+            if e=='hwp': d=cfb(T);ok(d.get('BIN0001.png',b'')[:4]==b'\x89PNG' and any(t==0x55 for t,_ in hwprec(d['Section0'])),'hwp: the picture is in it')
+            elif e!='xlsx': d=ooxml(T);ok(any('/media/' in q for q in d),e+': the picture is in it')
+    finally: a.kill()
+    a=with_env('INKPDF_EXPORTOUT',T,'many.pdf')
+    try:
+        open(T,'wb').write(b'old');u.PostMessageW(a.h,0x111,115,0)
+        end=time.time()+20
+        while time.time()<end and not peek(a,'jb_wnd','<Q') and not peek(a,'ex_done'): time.sleep(.002)
+        poke(a,'jb_stop',1);wait_for(a,lambda:not peek(a,'jb_wnd','<Q'),20);time.sleep(.4)
+        if peek(a,'ex_done'): print('skip  it was done before it could be cancelled')
+        else: ok(open(T,'rb').read()==b'old' and not os.path.exists(T+'~inkpdf.tmp'),'cancelled: the file that was there is untouched')
+    finally: a.kill()
+    a=with_env('INKPDF_EXPORTOUT',os.path.join(tmp,'nowhere','x.out'),'a.pdf')
+    try:
+        a.post(0x111,112,0,.5);t=closebox(a);ok(any('쓰지 못했' in x for x in t) and peek(a,'ex_done')==0,'a place that cannot be written: says so');a.alive()
+    finally: a.kill()
+def test_exportimg():
+    print('--- converting to images');T=os.path.join(tmp,'pic.jpg')
+    a=with_env('INKPDF_EXPORTOUT',T,'a.pdf')
+    try:
+        N=peek(a,'npages');w=[round(at(a,peek(a,'pgw','<Q')+4*i,'<f')*200/96) for i in range(N)]
+        for k,f in((4,'JPEG'),(5,'PNG'),(6,'TIFF'),(7,'BMP')):
+            for q in glob.glob(os.path.join(tmp,'pic-*')): os.remove(q)
+            r=convert(a,k,T);q=sorted(glob.glob(os.path.join(tmp,'pic-*')));im=[Image.open(x) for x in q]
+            ok(r and [os.path.basename(x) for x in q]==['pic-%03d.jpg'%(i+1) for i in range(N)] and all(i.format==f for i in im),'%s: one file for each page'%f)
+            ok(all(abs(i.size[0]-x)<=2 for i,x in zip(im,w)),'at 200 dots to the inch (%s)'%[i.size for i in im])
+            for i in im: i.load();i.close()
+        a.post(0x111,116,0,.5);t=closebox(a);ok(any('바꿀까요' in x for x in t),'files of that name are there: asks first')
+    finally: a.kill()
+    a=with_env('INKPDF_EXPORTOUT',T,'img.pdf')
+    try: ok(convert(a,4,T) and Image.open(T).format=='JPEG' and Image.open(T).getpixel((347,667))[0]>200,'one page: the name as it was given')
+    finally: a.kill()
 def closebox(a,t=15):
     end=time.time()+t
     while time.time()<end:
@@ -1106,7 +1258,7 @@ def test_maskclick():
 def test_fitwidth():
     print('--- fit to width button');a=App(P('a.pdf'));a.cmd(60);X=a.dx
     try:
-        s=a.dpi/96;a.cmd(32);z0=peek(a,'zoom','<d');a.click(int(903*s),int(20*s),.8)
+        s=a.dpi/96;a.cmd(32);z0=peek(a,'zoom','<d');a.click(int(995*s),int(20*s),.8)
         z1=peek(a,'zoom','<d');ok(z1>z0*1.05,'the toolbar button fits the page to the width (%.2f -> %.2f)'%(z0,z1))
         cw=peek(a,'clientw');pw=peek(a,'vieww');ok(peek(a,'scrollx')==0 or True,'(the page spans the view)')
         a.cmd(34);z2=peek(a,'zoom','<d');a.cmd(33);ok(abs(peek(a,'zoom','<d')-z1)<1e-6 and z2==1.0,'the same as the key 2')
@@ -1428,7 +1580,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_export();test_exportimg();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

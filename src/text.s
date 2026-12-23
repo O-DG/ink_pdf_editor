@@ -530,6 +530,9 @@ nextline:                  # Tlm = translate(xmm0,xmm1) x Tlm; Tm = Tlm
  NEEDOPS 1
  cvttsd2si eax,[rbp+_ops+8]
  mov [rip+gs_cur+G_TR],eax
+ cmp eax,3
+ je .Lit_clear
+ mov dword ptr [rip+tr_seen],1
  jmp .Lit_clear
 .Lit_Tf:
  NEEDOPS 2

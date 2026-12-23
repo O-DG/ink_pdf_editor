@@ -304,7 +304,11 @@ PROC png_enc,48
  test rax,rax
  jz 9f
  mov rbx,rax
- com rbx,8,+FMT_PNG,0,_enc             # CreateEncoder
+ mov rdi,[rip+enc_fmt]                 # another format is wanted (export.s)
+ lea rax,[rip+FMT_PNG]
+ test rdi,rdi
+ cmovz rdi,rax
+ com rbx,8,rdi,0,_enc                  # CreateEncoder
  test eax,eax
  js 8f
  com [rbp+_enc],3,r12,2                # Initialize(stream, no cache)
