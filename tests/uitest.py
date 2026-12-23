@@ -27,7 +27,7 @@ _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','PenColors','HiColors','RecentColors'):
+for _n in ('PanelOn','Recent','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','PenColors','HiColors','RecentColors','UseSeconds','RateAt','Rated'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -49,7 +49,7 @@ def _thumbs_back():
         except OSError: pass
 atexit.register(_thumbs_back)
 def _panel_shown():                # and the tools as they are at first
-    for n in ('PanelOn','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile'):
+    for n in ('PanelOn','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','UseSeconds','RateAt','Rated'):
         try: winreg.DeleteValue(_pk,n)
         except OSError: pass
 from PIL import Image
@@ -1006,6 +1006,40 @@ def test_updcard():
         a.post(0x8003,2,0,.3);ok(peek(a,'uc_hwnd','<Q')==0,'a daily check that failed says nothing')
         a.cmd(70);ok(peek(a,'uc_state')==3,'the button brings it back')
     finally: a.kill()
+def test_rate():
+    print('--- a star after an hour');T='R%06x'%(os.getpid()&0xffffff);D=os.path.join(os.path.expandvars('%ProgramData%'),T);mark=os.path.join(D,'rated');a=None
+    def val(n):
+        try: return winreg.QueryValueEx(_pk,n)[0]
+        except OSError: return None
+    def put(n,v): winreg.SetValueEx(_pk,n,0,winreg.REG_DWORD,v)
+    def raw(a,n,s):                # another text in the program
+        b=s.encode()+b'\0';C.windll.kernel32.WriteProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(base(a)+SYM[n]),b,C.c_size_t(len(b)),None)
+    def front(a,f):                # a desktop out of sight has no window in front: another function answers
+        p=C.c_void_p(base(a)+SYM['__imp_GetForegroundWindow']);h=C.c_void_p(int(a.p._handle));o=W.DWORD();b=struct.pack('<Q',C.cast(f,C.c_void_p).value)
+        assert k32.VirtualProtectEx(h,p,C.c_size_t(8),4,C.byref(o)) and k32.WriteProcessMemory(h,p,b,C.c_size_t(8),None)
+    def start():                   # its mark in a folder of the test (a name not longer than "INK PDF"), no browser
+        a=App(P('a.pdf'),False);raw(a,'rt_dir','\\'+T);raw(a,'rt_url',r'C:\no\such\page');front(a,u.GetActiveWindow);return a
+    def tick(a): a.post(0x113,8,0,.3)
+    def press(a,n): x0,y0,x1,y1=struct.unpack('<4i',peek(a,'uc_r%d'%n,'<16s'));u.PostMessageW(W.HWND(peek(a,'uc_hwnd','<Q')),0x202,0,((y0+y1)//2<<16)|((x0+x1)//2));time.sleep(.6);a.alive()
+    card=lambda a:peek(a,'uc_state') if peek(a,'uc_hwnd','<Q') else 0
+    try:
+        _panel_shown();a=start();tick(a);n=val('UseSeconds');ok(n is not None and n>=15 and n%15==0,'time in front counts (%s s)'%n);ok(card(a)==0,'nothing is asked yet')
+        front(a,u.GetDesktopWindow);tick(a);ok(val('UseSeconds')==n,'behind another program it does not');front(a,u.GetActiveWindow)
+        put('UseSeconds',3570);tick(a);ok(val('UseSeconds')==3585 and card(a)==0,'just under an hour: nothing')
+        poke(a,'uc_state',3);tick(a);ok(peek(a,'uc_state')==3 and val('RateAt') is None,'an update being told goes first');poke(a,'uc_state',0)
+        tick(a);ok(card(a)==9,'an hour: the card asks');a.shot(os.environ['INKPDF_PIC'] if 'INKPDF_PIC' in os.environ else None)
+        a.post(0x8003,2,0,.3);ok(card(a)==9,'a daily check that failed leaves it')
+        press(a,2);ok(card(a)==0 and not os.path.exists(mark) and val('Rated') is None,'later: it goes');n=val('RateAt');tick(a);ok(card(a)==0 and n>=7200,'and waits for another hour (%s s)'%n)
+        put('UseSeconds',n);a.kill();a=start();tick(a);ok(card(a)==9,'then it asks again, after a new start too')
+        press(a,1);ok(card(a)==0 and not os.path.exists(mark) and val('Rated') is None,'the page did not open: not taken for rated')
+        put('UseSeconds',val('RateAt'));raw(a,'rt_url',os.path.join(os.environ['SystemRoot'],r'System32\where.exe'));tick(a);ok(card(a)==9,'asked once more');press(a,1)
+        ok(card(a)==0 and os.path.exists(mark) and val('Rated')==1,'the page opened: rated')
+        put('UseSeconds',900000);tick(a);ok(card(a)==0,'never again');a.kill()
+        a=start();winreg.DeleteValue(_pk,'Rated') if val('Rated') else 0;put('UseSeconds',900000);tick(a);ok(card(a)==0,'nor for another user, or installed anew: the computer remembers')
+        shutil.rmtree(D);tick(a);ok(card(a)==9,'(without the mark it would ask)')
+    finally:
+        if a: a.kill()
+        shutil.rmtree(D,ignore_errors=True)
 def test_tools():
     print('--- tool options');a=App(P('a.pdf'));a.cmd(60);X=a.dx
     try:
@@ -1709,7 +1743,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard();test_rate()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

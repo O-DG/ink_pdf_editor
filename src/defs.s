@@ -230,6 +230,7 @@ k_\k: .asciz "\k"
 .set U_NEW,1
 .set U_FAIL,2
 .set U_READY,3
+.set RT_TIMER,8             # rate.s: the timer that counts the time of use
 # where a dragged tab would go (dock.s)
 .set DK_NONE,0             # no viewer there: a window of its own
 .set DK_CENTER,1           # into that pane's tabs

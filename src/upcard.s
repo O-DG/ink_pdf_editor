@@ -12,6 +12,7 @@
 .set UC_NOCHECK,6          # could not ask
 .set UC_NOSWAP,7           # could not replace the file
 .set UC_NOLOAD,8           # could not download
+.set UC_RATE,9             # an hour of use: a star on GitHub? (rate.s)
 
 .section .rdata,"dr"
  .p2align 3
@@ -25,6 +26,7 @@ uc_text:                   # title (%s new version), detail (%s this version), b
  .quad uct6,ucd6,ucb_retry,ucb_close
  .quad uct7,ucd7,ucb_retry,ucb_close
  .quad uct8,ucd6,ucb_retry,ucb_close
+ .quad uct9,ucd9,ucb_rate,ucb_later
 uct1: .asciz "새 버전을 확인하는 중"
 uct2: .asciz "최신 버전을 사용하고 있습니다"
 uct3: .asciz "새 버전 %s 업데이트가 있습니다"
@@ -33,17 +35,20 @@ uct5: .asciz "%s 버전으로 업데이트했습니다"
 uct6: .asciz "새 버전을 확인하지 못했습니다"
 uct7: .asciz "프로그램 파일을 바꾸지 못했습니다"
 uct8: .asciz "업데이트를 받지 못했습니다"
+uct9: .asciz "INK PDF가 도움이 되셨나요?"
 ucd1: .asciz "현재 버전 %s"
 ucd3: .asciz "현재 버전 %s"
 ucd5: .asciz "다시 시작하면 새 버전으로 열립니다."
 ucd6: .asciz "인터넷 연결을 확인하고 다시 시도하세요."
 ucd7: .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
+ucd9: .asciz "GitHub에서 별(★)로 평가해 주세요."
 ucb_close: .asciz "닫기"
 ucb_go: .asciz "지금 업데이트"
 ucb_later: .asciz "나중에"
 ucb_cancel: .asciz "취소"
 ucb_restart: .asciz "지금 다시 시작"
 ucb_retry: .asciz "다시 시도"
+ucb_rate: .asciz "평가하러 가기"
 
 .data
  .p2align 3
@@ -299,11 +304,15 @@ PROC uc_do                 # ecx = button
  je 6f
  cmp eax,UC_NOCHECK
  je 5f
+ cmp eax,UC_RATE
+ je 7f
  call upd_start            # download, or once more
  LEAVE_
 5: call upd_ask
  LEAVE_
 6: call upd_restart
+ LEAVE_
+7: call rate_go
 9: LEAVE_
 
 # ---- drawing ------------------------------------------------------------------------------

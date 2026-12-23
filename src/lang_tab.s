@@ -2532,59 +2532,80 @@ tr_tab:
 .Ltr360e:
 .Ltr361:
  .long 0,.Ltr361e-.Ltr361,.Ltr361n-.Ltr361
- .asciz "현재 버전 %s"
+ .asciz "INK PDF가 도움이 되셨나요?"
 .Ltr361n:
- .asciz "Current version %s"
+ .asciz "Is INK PDF useful to you?"
  .p2align 2
 .Ltr361e:
 .Ltr362:
  .long 0,.Ltr362e-.Ltr362,.Ltr362n-.Ltr362
- .asciz "다시 시작하면 새 버전으로 열립니다."
+ .asciz "현재 버전 %s"
 .Ltr362n:
- .asciz "It opens as the new version after a restart."
+ .asciz "Current version %s"
  .p2align 2
 .Ltr362e:
 .Ltr363:
  .long 0,.Ltr363e-.Ltr363,.Ltr363n-.Ltr363
- .asciz "인터넷 연결을 확인하고 다시 시도하세요."
+ .asciz "다시 시작하면 새 버전으로 열립니다."
 .Ltr363n:
- .asciz "Check your internet connection and try again."
+ .asciz "It opens as the new version after a restart."
  .p2align 2
 .Ltr363e:
 .Ltr364:
  .long 0,.Ltr364e-.Ltr364,.Ltr364n-.Ltr364
- .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
+ .asciz "인터넷 연결을 확인하고 다시 시도하세요."
 .Ltr364n:
- .asciz "Close the other INK PDF windows and try again."
+ .asciz "Check your internet connection and try again."
  .p2align 2
 .Ltr364e:
 .Ltr365:
  .long 0,.Ltr365e-.Ltr365,.Ltr365n-.Ltr365
- .asciz "지금 업데이트"
+ .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
 .Ltr365n:
- .asciz "Update now"
+ .asciz "Close the other INK PDF windows and try again."
  .p2align 2
 .Ltr365e:
 .Ltr366:
  .long 0,.Ltr366e-.Ltr366,.Ltr366n-.Ltr366
- .asciz "나중에"
+ .asciz "GitHub에서 별(★)로 평가해 주세요."
 .Ltr366n:
- .asciz "Later"
+ .asciz "Please give it a star (★) on GitHub."
  .p2align 2
 .Ltr366e:
 .Ltr367:
  .long 0,.Ltr367e-.Ltr367,.Ltr367n-.Ltr367
- .asciz "지금 다시 시작"
+ .asciz "지금 업데이트"
 .Ltr367n:
- .asciz "Restart now"
+ .asciz "Update now"
  .p2align 2
 .Ltr367e:
 .Ltr368:
  .long 0,.Ltr368e-.Ltr368,.Ltr368n-.Ltr368
- .asciz "다시 시도"
+ .asciz "나중에"
 .Ltr368n:
- .asciz "Try again"
+ .asciz "Later"
  .p2align 2
 .Ltr368e:
+.Ltr369:
+ .long 0,.Ltr369e-.Ltr369,.Ltr369n-.Ltr369
+ .asciz "지금 다시 시작"
+.Ltr369n:
+ .asciz "Restart now"
+ .p2align 2
+.Ltr369e:
+.Ltr370:
+ .long 0,.Ltr370e-.Ltr370,.Ltr370n-.Ltr370
+ .asciz "다시 시도"
+.Ltr370n:
+ .asciz "Try again"
+ .p2align 2
+.Ltr370e:
+.Ltr371:
+ .long 0,.Ltr371e-.Ltr371,.Ltr371n-.Ltr371
+ .asciz "평가하러 가기"
+.Ltr371n:
+ .asciz "Rate on GitHub"
+ .p2align 2
+.Ltr371e:
  .long 0,0,0
 .text

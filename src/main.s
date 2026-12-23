@@ -136,6 +136,7 @@ PROC start,128
 171: inv ShowWindow,rbx,1
  call tab_unlock
  call upd_startup
+ call rate_init
  cmp dword ptr [rip+win_on],0
  je 18f
  mov dword ptr [rip+tab_solo],1 # split off: its one tab shows, to drag it back
@@ -3961,7 +3962,11 @@ PROC wndproc,0x120
  call pn_paint
  jmp .Lwp_zero
 .Lwp_timer:
- cmp edi,7
+ cmp edi,RT_TIMER
+ jne 1f
+ call rate_tick
+ jmp .Lwp_zero
+1: cmp edi,7
  jne 1f
  call toast_off
  jmp .Lwp_zero

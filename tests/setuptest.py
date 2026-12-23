@@ -25,6 +25,7 @@ edit('setup.s',(r'Software\\INK PDF',r'Software\\'+NAME),(r'Uninstall\\InkPdf',r
  (r'Applications\\inkpdf.exe',r'Applications\\inkpdfitest.exe'),(r'RegisteredApplications\0INK PDF\0',r'RegisteredApplications\0'+NAME+r'\0'),('appname: .asciz "INK PDF"','appname: .asciz "%s"'%NAME),
  (r'\\INK PDF.lnk',r'\\'+NAME+'.lnk'),(r'\\Programs\\INK PDF',r'\\Programs\\'+NAME))
 edit('stamp.s',("'P','D','F',0","'P','D','F',' ','i','t','e','s','t',0"))
+edit('rate.s',(r'rt_dir: .asciz "\\INK PDF"',r'rt_dir: .asciz "\\'+NAME+'"'))
 for f in ('main.s','pane.s','setup.s','tabs.s'): edit(f,('"InkPdfViewer"','"InkPdfITestView"'))
 left=[l for l in open(os.path.join(d,'src','setup.s'),encoding='utf-8') if re.search(r'(Software\\\\INK PDF|Uninstall\\\\InkPdf|Classes\\\\\.pdf|Applications\\\\inkpdf)(?!( |)i?itest|ITest)',l)]
 assert not left,left

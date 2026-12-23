@@ -10,7 +10,7 @@ def edit(f,*p):
     for a,b in p: assert a in t,(f,a);t=t.replace(a,b)
     open(f,'w',encoding='utf-8',newline='\n').write(t)
 R=open(os.path.join(root,'tests','uitest.py'),encoding='utf-8').read();line=next(l for l in R.split('\n') if l.startswith('    test_pan();'))
-cost={'test_tooldbl':5,'test_edit':5,'test_panes':5,'test_dock':5,'test_detach':4,'test_tools':4,'test_stamp':4,'test_tabmove':4,'test_find':3,'test_select':4,'test_merge':3}
+cost={'test_tooldbl':5,'test_edit':5,'test_panes':5,'test_dock':5,'test_detach':4,'test_tools':4,'test_stamp':4,'test_tabmove':4,'test_find':3,'test_select':4,'test_merge':3,'test_pick':8,'test_rate':3}
 P=[[0,[]] for _ in range(N)]
 for t in sorted(line.strip().split(';'),key=lambda t:-cost.get(t.split('(')[0],2)):
     p=min(P,key=lambda p:p[0]);p[0]+=cost.get(t.split('(')[0],2);p[1].append(t)
@@ -20,6 +20,7 @@ def wipe(i):
     except OSError: pass
     shutil.rmtree(os.path.expandvars(r'%%APPDATA%%\INK PDF part%d'%i),ignore_errors=True)
     shutil.rmtree(os.path.expandvars(r'%%LOCALAPPDATA%%\INK PDF part%d'%i),ignore_errors=True)
+    shutil.rmtree(os.path.expandvars(r'%%ProgramData%%\INK PDF part%d'%i),ignore_errors=True)
 B=[]
 for i in range(N):
     d=os.path.join(T,str(i));wipe(i)
@@ -28,6 +29,7 @@ for i in range(N):
     for x in ('gen_lang.py','lang_en.py'): shutil.copy(os.path.join(root,'tools',x),os.path.join(d,'tools'))
     shutil.copy(os.path.join(root,'build.ps1'),d);n='INK PDF part%d'%i
     edit(os.path.join(d,'src','setup.s'),(r'k_app: .asciz "Software\\INK PDF"',r'k_app: .asciz "Software\\%s"'%n))
+    edit(os.path.join(d,'src','rate.s'),(r'rt_dir: .asciz "\\INK PDF"',r'rt_dir: .asciz "\\%s"'%n))
     edit(os.path.join(d,'src','stamp.s'),("'P','D','F',0","'P','D','F',' ','p','a','r','t','%d',0"%i))
     edit(os.path.join(d,'tests','uitest.py'),(r"r'Software\INK PDF'",r"r'Software\%s'"%n),(r'%APPDATA%\INK PDF',r'%%APPDATA%%\%s'%n),(r'%LOCALAPPDATA%\INK PDF',r'%%LOCALAPPDATA%%\%s'%n),('InkPdfTest','InkPdfTest%d'%i),(line,'    '+';'.join(P[i][1])))
     B.append(subprocess.Popen(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',os.path.join(d,'build.ps1')],stdout=subprocess.DEVNULL))

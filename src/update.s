@@ -359,6 +359,9 @@ PROC upd_result            # ecx = U_*: what a thread came back with
  inv DeleteFileW,+upd_path
  jmp 9f
 1: mov r12d,[rip+uc_state]
+ xor eax,eax
+ cmp r12d,UC_RATE          # that card does not wait for this
+ cmove r12d,eax
  cmp ebx,U_FAIL
  je 11f
  cmp dword ptr [rip+upd_day],0 # the daily check had its answer
