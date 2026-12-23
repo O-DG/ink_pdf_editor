@@ -280,7 +280,7 @@ tips:
  .asciz "쪽 전체가 창에 들어오게 봅니다."
  .short 110
  .asciz "인쇄   Ctrl+P"
- .asciz "프린터와 인쇄할 쪽, 부수를 골라 인쇄합니다."
+ .asciz "종이에 어떻게 나올지 미리 보고, 프린터와 쪽, 부수를 골라 인쇄합니다."
  .short 111
  .asciz "변환   Ctrl+E"
  .asciz "이 문서를 Word, PowerPoint, Excel, 한글 파일이나 이미지로 바꿉니다. 지금 열린 파일은 그대로입니다."

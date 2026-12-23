@@ -126,6 +126,8 @@ def peek(a,name,fmt='<i'):
     C.windll.psapi.EnumProcessModulesEx(h,m,32,C.byref(n),3)
     b=C.create_string_buffer(struct.calcsize(fmt));C.windll.kernel32.ReadProcessMemory(h,C.c_void_p(m[0]+SYM[name]),b,len(b),None)
     return struct.unpack(fmt,b.raw)[0]
+def sym(a,name):
+    m=(C.c_void_p*4)();n=W.DWORD();C.windll.psapi.EnumProcessModulesEx(C.c_void_p(int(a.p._handle)),m,32,C.byref(n),3);return m[0]+SYM[name]
 def at(a,p,fmt):
     b=C.create_string_buffer(struct.calcsize(fmt));C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(p),b,len(b),None);return struct.unpack(fmt,b.raw)[0]
 def poke(a,name,v,fmt='<i'):
@@ -1116,7 +1118,7 @@ def print_tests():
     else:
         a=with_env('INKPDF_PRINTOUT',out,'a.pdf')
         try:
-            n=peek(a,'doclen','<Q');N=peek(a,'npages');a.cmd(110,.3)
+            n=peek(a,'doclen','<Q');N=peek(a,'npages');u.PostMessageW(a.h,0x111,110,0);D=pp_dlg(a);ok(D,'the window with the preview');pp_do(D,1)
             ok(wait_for(a,lambda:peek(a,'pr_done')==N and not peek(a,'jb_wnd','<Q')),'every page went to the printer (%d of %d)'%(peek(a,'pr_done'),N))
             def pages():
                 try: return len(re.findall(rb'/Type\s*/Page\b',open(out,'rb').read()))
@@ -1126,15 +1128,42 @@ def print_tests():
         finally: a.kill()
         a=with_env('INKPDF_PRINTOUT',os.path.join(tmp,'stopped.pdf'),'many.pdf')
         try:
-            u.PostMessageW(a.h,0x111,110,0);ok(wait_for(a,lambda:peek(a,'pr_done')>0,20),'a long one is on its way')
+            u.PostMessageW(a.h,0x111,110,0);pp_do(pp_dlg(a),1);ok(wait_for(a,lambda:peek(a,'pr_done')>0,20),'a long one is on its way')
             poke(a,'jb_stop',1);wait_for(a,lambda:not peek(a,'jb_wnd','<Q'),20);ok(0<peek(a,'pr_done')<40,'cancelled in the middle (%d pages)'%peek(a,'pr_done'))
         finally: a.kill()
-    a=App(P('a.pdf'))
+        a=with_env('INKPDF_PRINTOUT',os.path.join(tmp,'some.pdf'),'many.pdf')
+        try:
+            u.PostMessageW(a.h,0x111,110,0);D=pp_dlg(a);pp_set(D,507,'2-3, 7');pp_set(D,503,'2');pp_do(D,1)
+            wait_for(a,lambda:peek(a,'pr_done')==6 and not peek(a,'jb_wnd','<Q'),30);ok(peek(a,'pr_done')==6,'pages 2, 3 and 7, twice: six sheets (%d)'%peek(a,'pr_done'))
+        finally: a.kill()
+    a=App(P('a.pdf'));a.cmd(51)
     try:
-        u.PostMessageW(a.h,0x111,110,0);t=wait_for(a,lambda:a.dialog(),25);ok(t,'without a file given: the print dialog of Windows')
-        time.sleep(3);closebox(a);ok(wait_for(a,lambda:not a.dialog(),10) and peek(a,'pr_done')==0,'closed: nothing printed')
+        u.PostMessageW(a.h,0x111,110,0);D=pp_dlg(a);ok(D,'without a file given: the same window, with the printers of this Windows');time.sleep(1);a.alive()
+        pp_do(D,2);ok(wait_for(a,lambda:not peek(a,'pp_dlg','<Q'),10) and peek(a,'pr_done')==0 and u.IsWindowEnabled(W.HWND(u.GetAncestor(a.h,2))),'closed: nothing printed')
     finally: a.kill()
-
+def pp_dlg(a): return wait_for(a,lambda:peek(a,'pp_on') and peek(a,'pp_dlg','<Q'),25) and peek(a,'pp_dlg','<Q')
+def pp_do(D,i,t=.5): u.PostMessageW(W.HWND(D),0x111,i,0);time.sleep(t)
+def pp_set(D,i,t): u.SendMessageW(W.HWND(u.GetDlgItem(W.HWND(D),i)),0xC,0,C.c_wchar_p(t));time.sleep(.3)
+def pp_text(D,i): b=C.create_unicode_buffer(300);u.SendMessageW(W.HWND(u.GetDlgItem(W.HWND(D),i)),0xD,300,b);return b.value
+def test_preview():
+    print('--- print preview')
+    a=with_env('INKPDF_PRINTOUT',os.path.join(tmp,'none.pdf'),'a.pdf')      # (the printer that writes a PDF; nothing is printed here)
+    try:
+        a.cmd(51);u.PostMessageW(a.h,0x111,110,0);D=pp_dlg(a);v=type('V',(),{})();v.h=W.HWND(u.GetDlgItem(W.HWND(D),530));v.alive=a.alive;shot=lambda:App.shot(v)
+        go=lambda i:(pp_do(D,i),peek(a,'pp_sheet'))[1];on=lambda i:bool(u.IsWindowEnabled(W.HWND(u.GetDlgItem(W.HWND(D),i))))
+        dark=lambda im:sum(n for n,c in im.getcolors(1<<24) if sum(c)<250)
+        ok(peek(a,'pr_tot')==3 and peek(a,'pp_sheet')==0 and '1 / 3' in pp_text(D,511),'all pages at first: %s'%pp_text(D,511))
+        im=shot();w,h=im.size;ok(im.getpixel((w//2,h//2+h//6))==(255,255,255) and im.getpixel((2,2))!=(255,255,255) and dark(im)>50,'the paper with the page on it')
+        ok(go(510)==1 and go(515)==2 and go(510)==2 and go(509)==1 and go(514)==0,'on, last, before, first');u.PostMessageW(W.HWND(D),0x20A,C.c_size_t((-120&0xffff)<<16),0);time.sleep(.4);ok(peek(a,'pp_sheet')==1,'the wheel');go(514)
+        u.SendMessageW(W.HWND(u.GetDlgItem(W.HWND(D),505)),0xF5,0,0);time.sleep(.5);ok(peek(a,'pr_tot')==1 and pp_text(D,511).startswith('1 / 1') and '2쪽' in pp_text(D,511),'the page in view: %s'%pp_text(D,511))
+        for t,n in(('1-2,3',3),('2',1),('2-',2),('-2',2),('3, 1',2),('1~3 ,',3),('0',0),('4',0),('a',0),('3-1',0),('',0),('1 2',0),('-',0),('1-99',3)):
+            pp_set(D,507,t);ok(peek(a,'pr_tot')==n and on(1)==(n>0),'"%s": %d sheets'%(t,n))
+        pp_set(D,507,'3, 1');ok('3쪽' in pp_text(D,511) and go(510)==1 and '1쪽' in pp_text(D,511),'in the order written')
+        pp_set(D,503,'0');ok(not on(1),'no copies: no');pp_set(D,503,'4');ok(on(1) and '8' in pp_text(D,513),'four copies: %s'%pp_text(D,513))
+        pp_set(D,507,'3');im=shot();b0=[peek(a,n) for n in('pl_w','pl_h','pl_turn')];u.SendMessageW(W.HWND(u.GetDlgItem(W.HWND(D),508)),0x14E,1,0);u.PostMessageW(W.HWND(D),0x111,1<<16|508,0);time.sleep(.6);shot();b1=[peek(a,n) for n in('pl_w','pl_h')];ok(b0[2]==1 and b1[0]>b0[0]*1.3,'a page lying down is turned; fitted to the paper it is larger %s %s'%(b0,b1))
+        c=[struct.unpack('<8i',b''.join(struct.pack('<i',at(a,sym(a,'pr_cap')+4*i,'<i')) for i in range(8)))][0];ok(b1[0]<=c[0] and b1[1]<=c[1] and max(b1[0]/c[0],b1[1]/c[1])>.99,'as large as the printer reaches')
+        ok(not os.path.exists(os.path.join(tmp,'none.pdf')),'nothing went to the printer');pp_do(D,2)
+    finally: a.kill()
 def convert(a,k,out):
     n=peek(a,'ex_done');a.post(0x111,112+k,0,.1);return wait_for(a,lambda:peek(a,'ex_done')==n+1 or (not peek(a,'jb_wnd','<Q') and a.dialog() and peek(a,'ex_err'))) and peek(a,'ex_done')==n+1
 def ooxml(f):
@@ -1666,7 +1695,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_export();test_exporttab();test_exportimg();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

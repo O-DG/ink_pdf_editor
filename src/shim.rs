@@ -30,6 +30,7 @@ core::arch::global_asm!(
     include_str!("tool.s"),
     include_str!("mask.s"),
     include_str!("capture.s"),
+    include_str!("preview.s"),
     include_str!("print.s"),
     include_str!("export.s"),
     include_str!("table.s"),

@@ -19,9 +19,8 @@ dlg_job:
  .globl jb_wnd,pr_done
 jb_wnd: .quad 0
 jb_root: .quad 0
-pr_mode: .quad 0           # the printer and its settings chosen last
-pr_names: .quad 0
 jb_stop: .long 0
+pr_all: .long 0            # pages this print has, with every copy
 pr_done: .long 0           # pages of the last print (the tests look at it)
 .bss
  .p2align 3
@@ -121,32 +120,10 @@ PROC pr_turn
  mov eax,1
 9: LEAVE_
 # pr_page: rcx = printer dc, edx = page -> eax = 1
-PROC pr_page,64
- LOC _hx,0                 # what the printer reaches, dots
- LOC _hy,4
- LOC _px,8                 # the paper
- LOC _py,12
- LOC _ox,16
- LOC _oy,20
- LOC _dx,24                # dots an inch
- LOC _dy,28
- LOC _w,32
- LOC _h,36
- LOC _x,40
- LOC _y,44
+PROC pr_page
  mov r12,rcx
  mov ebx,edx
- lea rsi,[rip+pr_caps]
- lea rdi,[rbp+_hx]
-1: movzx edx,byte ptr [rsi]
- test edx,edx
- jz 2f
- inv GetDeviceCaps,r12,rdx
- mov [rdi],eax
- inc rsi
- add rdi,4
- jmp 1b
-2: mov eax,[rbp+_dx]
+ mov eax,[rip+pr_cap+24]
  mov ecx,300
  cmp eax,ecx
  cmova eax,ecx
@@ -155,70 +132,13 @@ PROC pr_page,64
  inv shot_page,rbx
  test eax,eax
  jz 9f
- mov rax,[rip+pgw]
- cvtss2sd xmm6,dword ptr [rax+rbx*4]
- mov rax,[rip+pgh]
- cvtss2sd xmm7,dword ptr [rax+rbx*4]
- xor eax,eax               # page and paper lie the same way?
- ucomisd xmm6,xmm7
- seta al
- xor ecx,ecx
- mov edx,[rbp+_hx]
- cmp edx,[rbp+_hy]
- setg cl
- cmp eax,ecx
+ inv pr_place,rbx
+ cmp dword ptr [rip+pl_turn],0
  je 3f
  call pr_turn
  test eax,eax
  jz 9f
- mov rax,[rip+pgw]
- cvtss2sd xmm7,dword ptr [rax+rbx*4]
- mov rax,[rip+pgh]
- cvtss2sd xmm6,dword ptr [rax+rbx*4]
-3: cvtsi2sd xmm0,dword ptr [rbp+_dx] # its size in dots
- divsd xmm0,[rip+c_sh96]
- mulsd xmm6,xmm0
- cvtsi2sd xmm0,dword ptr [rbp+_dy]
- divsd xmm0,[rip+c_sh96]
- mulsd xmm7,xmm0
- movsd xmm2,[rip+c1]
- cvtsi2sd xmm0,dword ptr [rbp+_hx]
- divsd xmm0,xmm6
- minsd xmm2,xmm0
- cvtsi2sd xmm0,dword ptr [rbp+_hy]
- divsd xmm0,xmm7
- minsd xmm2,xmm0
- mulsd xmm6,xmm2
- mulsd xmm7,xmm2
- cvttsd2si eax,xmm6
- mov [rbp+_w],eax
- cvttsd2si eax,xmm7
- mov [rbp+_h],eax
- mov eax,[rbp+_px]         # the middle of the paper, as far as the printer reaches
- sub eax,[rbp+_w]
- sar eax,1
- sub eax,[rbp+_ox]
- mov ecx,[rbp+_hx]
- sub ecx,[rbp+_w]
- cmp eax,ecx
- cmovg eax,ecx
- xor ecx,ecx
- test eax,eax
- cmovs eax,ecx
- mov [rbp+_x],eax
- mov eax,[rbp+_py]
- sub eax,[rbp+_h]
- sar eax,1
- sub eax,[rbp+_oy]
- mov ecx,[rbp+_hy]
- sub ecx,[rbp+_h]
- cmp eax,ecx
- cmovg eax,ecx
- xor ecx,ecx
- test eax,eax
- cmovs eax,ecx
- mov [rbp+_y],eax
- call shot_dib
+3: call shot_dib
  mov r13,rax
  test rax,rax
  jz 9f
@@ -230,7 +150,7 @@ PROC pr_page,64
  jle 4f
  inv SetStretchBltMode,r12,4
  lea r15,[r14+40]
- inv StretchDIBits,r12,"dword ptr [rbp+_x]","dword ptr [rbp+_y]","dword ptr [rbp+_w]","dword ptr [rbp+_h]",0,0,"dword ptr [rip+shot_w]","dword ptr [rip+shot_h]",r15,r14,0,0xCC0020
+ inv StretchDIBits,r12,"dword ptr [rip+pl_x]","dword ptr [rip+pl_y]","dword ptr [rip+pl_w]","dword ptr [rip+pl_h]",0,0,"dword ptr [rip+shot_w]","dword ptr [rip+shot_h]",r15,r14,0,0xCC0020
  mov edi,eax
  inv EndPage,r12
  test eax,eax
@@ -249,110 +169,29 @@ PROC pr_page,64
 .section .rdata,"dr"
 pr_caps: .byte 8,10,110,111,112,113,88,90,0
 .text
-# pr_cmd: Ctrl+P
-PROC pr_cmd,192
- LOC _pd,0                 # PRINTDLGEXW, or DOCINFOW
- LOC _n,144                # ranges
- LOC _tot,148
- LOC _at,152
- LOC _cp,156
+# pr_cmd: Ctrl+P: the window with the preview, then the pages
+PROC pr_cmd,64
+ LOC _pd,0                 # DOCINFOW
+ LOC _at,40
  mov dword ptr [rip+pr_done],0
- lea rdi,[rbp+_pd]
- xor eax,eax
- mov ecx,17
- rep stosq
- mov dword ptr [rbp+_cp],1
- mov dword ptr [rbp+_n],1  # all of them
- lea rsi,[rip+pr_rng]
- mov dword ptr [rsi],1
- mov eax,[rip+npages]
- mov [rsi+4],eax
  STR rcx,"INKPDF_PRINTOUT" # the tests: into this file by the printer Windows has for that
  call u8w
  inv GetEnvironmentVariableW,rax,+pr_path,1000
+ mov [rip+pp_auto],eax
  test eax,eax
- jz 1f
- STR rcx,"WINSPOOL"
- call u8w
- mov rbx,rax
- STR rcx,"Microsoft Print to PDF"
- call u8w
- inv CreateDCW,rbx,rax,0,0
- mov r12,rax
- jmp 4f
-1: mov word ptr [rip+pr_path],0
- mov dword ptr [rbp+_pd],136
- inv GetAncestor,[rip+hwnd],2
- mov [rbp+_pd+8],rax
- mov rax,[rip+pr_mode]
- mov [rbp+_pd+16],rax
- mov rax,[rip+pr_names]
- mov [rbp+_pd+24],rax
- mov dword ptr [rbp+_pd+40],0x40104
- mov dword ptr [rbp+_pd+56],32
- mov [rbp+_pd+64],rsi
- mov dword ptr [rbp+_pd+72],1
- mov eax,[rip+npages]
- mov [rbp+_pd+76],eax
- mov dword ptr [rbp+_pd+80],1
- mov dword ptr [rbp+_pd+128],-1
- inv PrintDlgExW,_pd
- mov ebx,eax
- mov rax,[rbp+_pd+16]
- mov [rip+pr_mode],rax
- mov rax,[rbp+_pd+24]
- mov [rip+pr_names],rax
- mov r12,[rbp+_pd+32]
- test ebx,ebx
- js 81f
- cmp dword ptr [rbp+_pd+132],1
- je 2f
- test r12,r12              # given up
+ jnz 1f
+ mov word ptr [rip+pr_path],0
+1: call pp_ask
+ test eax,eax
  jz 9f
- inv DeleteDC,r12
- jmp 9f
-2: mov eax,[rbp+_pd+80]
- test eax,eax
- jz 21f
- mov [rbp+_cp],eax
-21: mov eax,[rbp+_pd+40]
- test eax,0x400000         # the page in view
- jz 3f
- mov eax,[rip+curpage]
- inc eax
- mov [rsi],eax
- mov [rsi+4],eax
- jmp 4f
-3: test eax,2              # pages from .. to
- jz 31f
- mov ecx,[rbp+_pd+52]
- test ecx,ecx
- jz 31f
- mov [rbp+_n],ecx
- jmp 4f
-31: mov dword ptr [rsi],1
- mov eax,[rip+npages]
- mov [rsi+4],eax
-4: test r12,r12
+ call pr_dc
+ mov r12,rax
+ test rax,rax
  jz 81f
- xor ecx,ecx               # how many pages that makes; no range outside the document
- xor edx,edx
-5: mov eax,[rsi+rcx*8+4]
- cmp eax,[rip+npages]
- jbe 51f
- mov eax,[rip+npages]
- mov [rsi+rcx*8+4],eax
-51: cmp dword ptr [rsi+rcx*8],0
- jne 52f
- mov dword ptr [rsi+rcx*8],1
-52: sub eax,[rsi+rcx*8]
- js 53f
- lea edx,[rdx+rax+1]
-53: inc ecx
- cmp ecx,[rbp+_n]
- jb 5b
- imul edx,[rbp+_cp]
- mov [rbp+_tot],edx
+ inv pr_capread,r12
+ mov eax,[rip+pr_tot]
+ imul eax,[rip+pr_cp]
+ mov [rip+pr_all],eax
  lea rdi,[rbp+_pd]         # DOCINFOW
  xor eax,eax
  mov ecx,5
@@ -379,7 +218,7 @@ PROC pr_cmd,192
  ja 64f
  inc dword ptr [rbp+_at]
  STR rcx,"%u / %u쪽을 인쇄하는 중"
- inv jb_step,rcx,"dword ptr [rbp+_at]","dword ptr [rbp+_tot]"
+ inv jb_step,rcx,"dword ptr [rbp+_at]","dword ptr [rip+pr_all]"
  test eax,eax
  jz 7f
  lea edx,[rbx-1]
@@ -391,9 +230,9 @@ PROC pr_cmd,192
  inc ebx
  jmp 62b
 64: inc r13d
- cmp r13d,[rbp+_n]
+ cmp r13d,[rip+pr_n]
  jb 61b
- dec dword ptr [rbp+_cp]
+ dec dword ptr [rip+pr_cp]
  jg 6b
  inv EndDoc,r12
  mov ebx,eax

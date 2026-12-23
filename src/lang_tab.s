@@ -908,9 +908,9 @@ tr_tab:
 .Ltr128e:
 .Ltr129:
  .long 0,.Ltr129e-.Ltr129,.Ltr129n-.Ltr129
- .asciz "프린터와 인쇄할 쪽, 부수를 골라 인쇄합니다."
+ .asciz "종이에 어떻게 나올지 미리 보고, 프린터와 쪽, 부수를 골라 인쇄합니다."
 .Ltr129n:
- .asciz "Choose the printer, the pages and the number of copies."
+ .asciz "See how it comes out on paper, and choose the printer, the pages and the copies."
  .p2align 2
 .Ltr129e:
 .Ltr130:
@@ -1405,1039 +1405,1158 @@ tr_tab:
 .Ltr199e:
 .Ltr200:
  .long 0,.Ltr200e-.Ltr200,.Ltr200n-.Ltr200
- .asciz "%u / %u쪽을 인쇄하는 중"
+ .asciz "프린터"
 .Ltr200n:
- .asciz "Printing page %u of %u"
+ .asciz "Printer"
  .p2align 2
 .Ltr200e:
 .Ltr201:
  .long 0,.Ltr201e-.Ltr201,.Ltr201n-.Ltr201
- .asciz "%u쪽을 프린터로 보냈습니다"
+ .asciz "프린터 설정..."
 .Ltr201n:
- .asciz "%u pages sent to the printer"
+ .asciz "Settings..."
  .p2align 2
 .Ltr201e:
 .Ltr202:
  .long 0,.Ltr202e-.Ltr202,.Ltr202n-.Ltr202
- .asciz "인쇄를 취소했습니다"
+ .asciz "인쇄할 쪽"
 .Ltr202n:
- .asciz "Printing cancelled"
+ .asciz "Pages"
  .p2align 2
 .Ltr202e:
 .Ltr203:
  .long 0,.Ltr203e-.Ltr203,.Ltr203n-.Ltr203
- .asciz "프린터를 열지 못했습니다. Windows 설정에서 프린터를 확인하세요."
+ .asciz "모든 쪽"
 .Ltr203n:
- .asciz "Could not open the printer. Check the printers in the Windows settings."
+ .asciz "All pages"
  .p2align 2
 .Ltr203e:
 .Ltr204:
  .long 0,.Ltr204e-.Ltr204,.Ltr204n-.Ltr204
- .asciz "인쇄하지 못했습니다. 프린터의 상태를 확인하세요."
+ .asciz "지금 보는 쪽"
 .Ltr204n:
- .asciz "Could not print. Check the state of the printer."
+ .asciz "The page in view"
  .p2align 2
 .Ltr204e:
 .Ltr205:
  .long 0,.Ltr205e-.Ltr205,.Ltr205n-.Ltr205
- .asciz "그 파일을 찾을 수 없어 최근 파일 목록에서 뺐습니다."
+ .asciz "고른 쪽"
 .Ltr205n:
- .asciz "That file could not be found, so it was removed from the recent files."
+ .asciz "These"
  .p2align 2
 .Ltr205e:
 .Ltr206:
  .long 0,.Ltr206e-.Ltr206,.Ltr206n-.Ltr206
- .asciz "최근 파일"
+ .asciz "예: 1-3, 5, 8-"
 .Ltr206n:
- .asciz "Recent files"
+ .asciz "e.g. 1-3, 5, 8-"
  .p2align 2
 .Ltr206e:
 .Ltr207:
  .long 0,.Ltr207e-.Ltr207,.Ltr207n-.Ltr207
- .asciz "이 도장의 원본 그림이 저장한 도장 목록에 없어 색을 바꿀 수 없습니다.\n(이 버전 이전에 찍었거나 목록에서 지운 도장입니다.)"
+ .asciz "부수"
 .Ltr207n:
- .asciz "The colour cannot be changed because the original picture of this stamp is not in the saved stamp list.\n(It was placed before this version, or removed from the list.)"
+ .asciz "Copies"
  .p2align 2
 .Ltr207e:
 .Ltr208:
  .long 0,.Ltr208e-.Ltr208,.Ltr208n-.Ltr208
- .asciz "마지막 남은 쪽은 지울 수 없습니다."
+ .asciz "크기"
 .Ltr208n:
- .asciz "The last remaining page cannot be deleted."
+ .asciz "Size"
  .p2align 2
 .Ltr208e:
 .Ltr209:
  .long 0,.Ltr209e-.Ltr209,.Ltr209n-.Ltr209
- .asciz "열기(&O)...\tCtrl+O"
+ .asciz "%u / %u장  ·  %u쪽"
 .Ltr209n:
- .asciz "&Open...\tCtrl+O"
+ .asciz "%u of %u  ·  page %u"
  .p2align 2
 .Ltr209e:
 .Ltr210:
  .long 0,.Ltr210e-.Ltr210,.Ltr210n-.Ltr210
- .asciz "최근 파일 목록 비우기(&R)"
+ .asciz "프린터가 없습니다. Windows 설정에서 프린터를 추가하세요."
 .Ltr210n:
- .asciz "Clear &recent files"
+ .asciz "There is no printer. Add one in the settings of Windows."
  .p2align 2
 .Ltr210e:
 .Ltr211:
  .long 0,.Ltr211e-.Ltr211,.Ltr211n-.Ltr211
- .asciz "가림 상자 지우기\tDel"
+ .asciz "쪽 번호를 확인하세요."
 .Ltr211n:
- .asciz "Delete cover box\tDel"
+ .asciz "Check the page numbers."
  .p2align 2
 .Ltr211e:
 .Ltr212:
  .long 0,.Ltr212e-.Ltr212,.Ltr212n-.Ltr212
- .asciz "원래 색으로"
+ .asciz "부수는 1에서 999까지입니다."
 .Ltr212n:
- .asciz "Original colours"
+ .asciz "From 1 to 999 copies."
  .p2align 2
 .Ltr212e:
 .Ltr213:
  .long 0,.Ltr213e-.Ltr213,.Ltr213n-.Ltr213
- .asciz "흑백으로"
+ .asciz "모두 %u장을 인쇄합니다."
 .Ltr213n:
- .asciz "Black and white"
+ .asciz "Prints %u sheets."
  .p2align 2
 .Ltr213e:
 .Ltr214:
  .long 0,.Ltr214e-.Ltr214,.Ltr214n-.Ltr214
- .asciz "붉은색(인주)으로"
+ .asciz "용지 %u × %u mm"
 .Ltr214n:
- .asciz "Red (seal ink)"
+ .asciz "Paper %u × %u mm"
  .p2align 2
 .Ltr214e:
 .Ltr215:
  .long 0,.Ltr215e-.Ltr215,.Ltr215n-.Ltr215
- .asciz "도장 지우기\tDel"
+ .asciz "원래 크기 (넘치면 줄임)"
 .Ltr215n:
- .asciz "Delete stamp\tDel"
+ .asciz "Actual size (smaller if it must)"
  .p2align 2
 .Ltr215e:
 .Ltr216:
  .long 0,.Ltr216e-.Ltr216,.Ltr216n-.Ltr216
- .asciz "색: ■ #%06X"
+ .asciz "용지에 맞춤"
 .Ltr216n:
- .asciz "Colour: ■ #%06X"
+ .asciz "Fit to the paper"
  .p2align 2
 .Ltr216e:
 .Ltr217:
  .long 0,.Ltr217e-.Ltr217,.Ltr217n-.Ltr217
- .asciz "펜 자국 지우기\tDel"
+ .asciz "%u / %u쪽을 인쇄하는 중"
 .Ltr217n:
- .asciz "Delete pen stroke\tDel"
+ .asciz "Printing page %u of %u"
  .p2align 2
 .Ltr217e:
 .Ltr218:
  .long 0,.Ltr218e-.Ltr218,.Ltr218n-.Ltr218
- .asciz "형광펜 지우기\tDel"
+ .asciz "%u쪽을 프린터로 보냈습니다"
 .Ltr218n:
- .asciz "Delete marker\tDel"
+ .asciz "%u pages sent to the printer"
  .p2align 2
 .Ltr218e:
 .Ltr219:
  .long 0,.Ltr219e-.Ltr219,.Ltr219n-.Ltr219
- .asciz "잘라내기(&X)\tCtrl+X"
+ .asciz "인쇄를 취소했습니다"
 .Ltr219n:
- .asciz "Cut (&X)\tCtrl+X"
+ .asciz "Printing cancelled"
  .p2align 2
 .Ltr219e:
 .Ltr220:
  .long 0,.Ltr220e-.Ltr220,.Ltr220n-.Ltr220
- .asciz "복사(&C)\tCtrl+C"
+ .asciz "프린터를 열지 못했습니다. Windows 설정에서 프린터를 확인하세요."
 .Ltr220n:
- .asciz "&Copy\tCtrl+C"
+ .asciz "Could not open the printer. Check the printers in the Windows settings."
  .p2align 2
 .Ltr220e:
 .Ltr221:
  .long 0,.Ltr221e-.Ltr221,.Ltr221n-.Ltr221
- .asciz "복제(&U)\tCtrl+D"
+ .asciz "인쇄하지 못했습니다. 프린터의 상태를 확인하세요."
 .Ltr221n:
- .asciz "D&uplicate\tCtrl+D"
+ .asciz "Could not print. Check the state of the printer."
  .p2align 2
 .Ltr221e:
 .Ltr222:
  .long 0,.Ltr222e-.Ltr222,.Ltr222n-.Ltr222
- .asciz "크기: %u × %u mm  ·  끌면 옮기고, 모서리를 끌면 크기가 바뀝니다"
+ .asciz "그 파일을 찾을 수 없어 최근 파일 목록에서 뺐습니다."
 .Ltr222n:
- .asciz "Size: %u × %u mm  ·  drag to move, drag a corner to resize"
+ .asciz "That file could not be found, so it was removed from the recent files."
  .p2align 2
 .Ltr222e:
 .Ltr223:
  .long 0,.Ltr223e-.Ltr223,.Ltr223n-.Ltr223
- .asciz "이 줄 고치기(&E)"
+ .asciz "최근 파일"
 .Ltr223n:
- .asciz "&Edit this line"
+ .asciz "Recent files"
  .p2align 2
 .Ltr223e:
 .Ltr224:
  .long 0,.Ltr224e-.Ltr224,.Ltr224n-.Ltr224
- .asciz "붙여넣기(&V)\tCtrl+V"
+ .asciz "이 도장의 원본 그림이 저장한 도장 목록에 없어 색을 바꿀 수 없습니다.\n(이 버전 이전에 찍었거나 목록에서 지운 도장입니다.)"
 .Ltr224n:
- .asciz "Paste (&V)\tCtrl+V"
+ .asciz "The colour cannot be changed because the original picture of this stamp is not in the saved stamp list.\n(It was placed before this version, or removed from the list.)"
  .p2align 2
 .Ltr224e:
 .Ltr225:
  .long 0,.Ltr225e-.Ltr225,.Ltr225n-.Ltr225
- .asciz "여기에 글 쓰기(&T)"
+ .asciz "마지막 남은 쪽은 지울 수 없습니다."
 .Ltr225n:
- .asciz "Write &text here"
+ .asciz "The last remaining page cannot be deleted."
  .p2align 2
 .Ltr225e:
 .Ltr226:
  .long 0,.Ltr226e-.Ltr226,.Ltr226n-.Ltr226
- .asciz "여기에 도장 찍기(&S)"
+ .asciz "열기(&O)...\tCtrl+O"
 .Ltr226n:
- .asciz "Place a &stamp here"
+ .asciz "&Open...\tCtrl+O"
  .p2align 2
 .Ltr226e:
 .Ltr227:
  .long 0,.Ltr227e-.Ltr227,.Ltr227n-.Ltr227
- .asciz "이 쪽 왼쪽으로 돌리기(&L)\tCtrl+Shift+R"
+ .asciz "최근 파일 목록 비우기(&R)"
 .Ltr227n:
- .asciz "Rotate this page &left\tCtrl+Shift+R"
+ .asciz "Clear &recent files"
  .p2align 2
 .Ltr227e:
 .Ltr228:
  .long 0,.Ltr228e-.Ltr228,.Ltr228n-.Ltr228
- .asciz "이 쪽 오른쪽으로 돌리기(&R)\tCtrl+R"
+ .asciz "가림 상자 지우기\tDel"
 .Ltr228n:
- .asciz "Rotate this page &right\tCtrl+R"
+ .asciz "Delete cover box\tDel"
  .p2align 2
 .Ltr228e:
 .Ltr229:
  .long 0,.Ltr229e-.Ltr229,.Ltr229n-.Ltr229
- .asciz "이 쪽 지우기(&D)\tCtrl+Del"
+ .asciz "원래 색으로"
 .Ltr229n:
- .asciz "&Delete this page\tCtrl+Del"
+ .asciz "Original colours"
  .p2align 2
 .Ltr229e:
 .Ltr230:
  .long 0,.Ltr230e-.Ltr230,.Ltr230n-.Ltr230
- .asciz "확대\tCtrl++"
+ .asciz "흑백으로"
 .Ltr230n:
- .asciz "Zoom in\tCtrl++"
+ .asciz "Black and white"
  .p2align 2
 .Ltr230e:
 .Ltr231:
  .long 0,.Ltr231e-.Ltr231,.Ltr231n-.Ltr231
- .asciz "축소\tCtrl+-"
+ .asciz "붉은색(인주)으로"
 .Ltr231n:
- .asciz "Zoom out\tCtrl+-"
+ .asciz "Red (seal ink)"
  .p2align 2
 .Ltr231e:
 .Ltr232:
  .long 0,.Ltr232e-.Ltr232,.Ltr232n-.Ltr232
- .asciz "창에 맞춤\tCtrl+0"
+ .asciz "도장 지우기\tDel"
 .Ltr232n:
- .asciz "Fit to window\tCtrl+0"
+ .asciz "Delete stamp\tDel"
  .p2align 2
 .Ltr232e:
 .Ltr233:
  .long 0,.Ltr233e-.Ltr233,.Ltr233n-.Ltr233
- .asciz "너비 맞춤\t2"
+ .asciz "색: ■ #%06X"
 .Ltr233n:
- .asciz "Fit width\t2"
+ .asciz "Colour: ■ #%06X"
  .p2align 2
 .Ltr233e:
 .Ltr234:
  .long 0,.Ltr234e-.Ltr234,.Ltr234n-.Ltr234
- .asciz "쪽 보기(&O)"
+ .asciz "펜 자국 지우기\tDel"
 .Ltr234n:
- .asciz "Page view (&O)"
+ .asciz "Delete pen stroke\tDel"
  .p2align 2
 .Ltr234e:
 .Ltr235:
  .long 0,.Ltr235e-.Ltr235,.Ltr235n-.Ltr235
- .asciz "지금 쪽부터 프레젠테이션(&W)\tShift+F5"
+ .asciz "형광펜 지우기\tDel"
 .Ltr235n:
- .asciz "Presentation from this page (&W)\tShift+F5"
+ .asciz "Delete marker\tDel"
  .p2align 2
 .Ltr235e:
 .Ltr236:
  .long 0,.Ltr236e-.Ltr236,.Ltr236n-.Ltr236
- .asciz "전체보기\tG"
+ .asciz "잘라내기(&X)\tCtrl+X"
 .Ltr236n:
- .asciz "Overview\tG"
+ .asciz "Cut (&X)\tCtrl+X"
  .p2align 2
 .Ltr236e:
 .Ltr237:
  .long 0,.Ltr237e-.Ltr237,.Ltr237n-.Ltr237
- .asciz "찾기(&F)...\tCtrl+F"
+ .asciz "복사(&C)\tCtrl+C"
 .Ltr237n:
- .asciz "&Find...\tCtrl+F"
+ .asciz "&Copy\tCtrl+C"
  .p2align 2
 .Ltr237e:
 .Ltr238:
  .long 0,.Ltr238e-.Ltr238,.Ltr238n-.Ltr238
- .asciz "쪽 번호로 이동(&G)...\tCtrl+G"
+ .asciz "복제(&U)\tCtrl+D"
 .Ltr238n:
- .asciz "&Go to page...\tCtrl+G"
+ .asciz "D&uplicate\tCtrl+D"
  .p2align 2
 .Ltr238e:
 .Ltr239:
  .long 0,.Ltr239e-.Ltr239,.Ltr239n-.Ltr239
- .asciz "인쇄(&N)...\tCtrl+P"
+ .asciz "크기: %u × %u mm  ·  끌면 옮기고, 모서리를 끌면 크기가 바뀝니다"
 .Ltr239n:
- .asciz "Pri&nt...\tCtrl+P"
+ .asciz "Size: %u × %u mm  ·  drag to move, drag a corner to resize"
  .p2align 2
 .Ltr239e:
 .Ltr240:
  .long 0,.Ltr240e-.Ltr240,.Ltr240n-.Ltr240
- .asciz "다른 형식으로 변환(&X)...\tCtrl+E"
+ .asciz "이 줄 고치기(&E)"
 .Ltr240n:
- .asciz "Convert (&X)...\tCtrl+E"
+ .asciz "&Edit this line"
  .p2align 2
 .Ltr240e:
 .Ltr241:
  .long 0,.Ltr241e-.Ltr241,.Ltr241n-.Ltr241
- .asciz "이 쪽을 그림으로 복사(&C)\tCtrl+Shift+A"
+ .asciz "붙여넣기(&V)\tCtrl+V"
 .Ltr241n:
- .asciz "&Copy this page as a picture\tCtrl+Shift+A"
+ .asciz "Paste (&V)\tCtrl+V"
  .p2align 2
 .Ltr241e:
 .Ltr242:
  .long 0,.Ltr242e-.Ltr242,.Ltr242n-.Ltr242
- .asciz "단축키 보기(&H)\tF1"
+ .asciz "여기에 글 쓰기(&T)"
 .Ltr242n:
- .asciz "S&hortcuts\tF1"
+ .asciz "Write &text here"
  .p2align 2
 .Ltr242e:
 .Ltr243:
  .long 0,.Ltr243e-.Ltr243,.Ltr243n-.Ltr243
- .asciz "페이지 목록 패널(&P)\tF4"
+ .asciz "여기에 도장 찍기(&S)"
 .Ltr243n:
- .asciz "&Page list panel\tF4"
+ .asciz "Place a &stamp here"
  .p2align 2
 .Ltr243e:
 .Ltr244:
  .long 0,.Ltr244e-.Ltr244,.Ltr244n-.Ltr244
- .asciz "%u / %u쪽  ·  %u × %u mm"
+ .asciz "이 쪽 왼쪽으로 돌리기(&L)\tCtrl+Shift+R"
 .Ltr244n:
- .asciz "Page %u of %u  ·  %u × %u mm"
+ .asciz "Rotate this page &left\tCtrl+Shift+R"
  .p2align 2
 .Ltr244e:
 .Ltr245:
  .long 0,.Ltr245e-.Ltr245,.Ltr245n-.Ltr245
- .asciz "설치 위치는 C:\\폴더 같은 전체 경로로 입력하세요. 드라이브 자체에는 설치할 수 없습니다."
+ .asciz "이 쪽 오른쪽으로 돌리기(&R)\tCtrl+R"
 .Ltr245n:
- .asciz "Enter the install location as a full path such as C:\\Folder. It cannot be installed on a drive itself."
+ .asciz "Rotate this page &right\tCtrl+R"
  .p2align 2
 .Ltr245e:
 .Ltr246:
  .long 0,.Ltr246e-.Ltr246,.Ltr246n-.Ltr246
- .asciz "설치할 위치 선택"
+ .asciz "이 쪽 지우기(&D)\tCtrl+Del"
 .Ltr246n:
- .asciz "Choose where to install"
+ .asciz "&Delete this page\tCtrl+Del"
  .p2align 2
 .Ltr246e:
 .Ltr247:
  .long 0,.Ltr247e-.Ltr247,.Ltr247n-.Ltr247
- .asciz "PDF 보기, 편집, 병합"
+ .asciz "확대\tCtrl++"
 .Ltr247n:
- .asciz "View, edit and merge PDFs"
+ .asciz "Zoom in\tCtrl++"
  .p2align 2
 .Ltr247e:
 .Ltr248:
  .long 0,.Ltr248e-.Ltr248,.Ltr248n-.Ltr248
- .asciz "이 위치에 폴더를 만들 수 없습니다. 권한이 없는 위치일 수 있습니다(예: Program Files). 다른 위치를 고르세요."
+ .asciz "축소\tCtrl+-"
 .Ltr248n:
- .asciz "A folder cannot be created here. You may not have permission for this location (for example Program Files). Choose another location."
+ .asciz "Zoom out\tCtrl+-"
  .p2align 2
 .Ltr248e:
 .Ltr249:
  .long 0,.Ltr249e-.Ltr249,.Ltr249n-.Ltr249
- .asciz "프로그램 파일을 복사하지 못했습니다. 실행 중인 INK PDF를 모두 닫거나, 쓰기 권한이 있는 다른 위치를 고르세요."
+ .asciz "창에 맞춤\tCtrl+0"
 .Ltr249n:
- .asciz "The program file could not be copied. Close every running INK PDF, or choose another location you can write to."
+ .asciz "Fit to window\tCtrl+0"
  .p2align 2
 .Ltr249e:
 .Ltr250:
  .long 0,.Ltr250e-.Ltr250,.Ltr250n-.Ltr250
- .asciz "설치는 끝났지만 바로가기를 만들지 못했습니다."
+ .asciz "너비 맞춤\t2"
 .Ltr250n:
- .asciz "Installation finished, but the shortcuts could not be created."
+ .asciz "Fit width\t2"
  .p2align 2
 .Ltr250e:
 .Ltr251:
  .long 0,.Ltr251e-.Ltr251,.Ltr251n-.Ltr251
- .asciz "INK PDF 설치"
+ .asciz "쪽 보기(&O)"
 .Ltr251n:
- .asciz "INK PDF Setup"
+ .asciz "Page view (&O)"
  .p2align 2
 .Ltr251e:
 .Ltr252:
  .long 0,.Ltr252e-.Ltr252,.Ltr252n-.Ltr252
- .asciz "PDF 파일을 INK PDF에 연결(&P)"
+ .asciz "지금 쪽부터 프레젠테이션(&W)\tShift+F5"
 .Ltr252n:
- .asciz "Open &PDF files with INK PDF"
+ .asciz "Presentation from this page (&W)\tShift+F5"
  .p2align 2
 .Ltr252e:
 .Ltr253:
  .long 0,.Ltr253e-.Ltr253,.Ltr253n-.Ltr253
- .asciz "바탕화면에 바로가기 만들기(&D)"
+ .asciz "전체보기\tG"
 .Ltr253n:
- .asciz "Create a shortcut on the &desktop"
+ .asciz "Overview\tG"
  .p2align 2
 .Ltr253e:
 .Ltr254:
  .long 0,.Ltr254e-.Ltr254,.Ltr254n-.Ltr254
- .asciz "시작 메뉴에 바로가기 만들기(&M)"
+ .asciz "찾기(&F)...\tCtrl+F"
 .Ltr254n:
- .asciz "Create a shortcut in the Start &menu"
+ .asciz "&Find...\tCtrl+F"
  .p2align 2
 .Ltr254e:
 .Ltr255:
  .long 0,.Ltr255e-.Ltr255,.Ltr255n-.Ltr255
- .asciz "새 버전이 있는지 하루에 한 번 확인(&U)"
+ .asciz "쪽 번호로 이동(&G)...\tCtrl+G"
 .Ltr255n:
- .asciz "Check for a new version once a day (&U)"
+ .asciz "&Go to page...\tCtrl+G"
  .p2align 2
 .Ltr255e:
 .Ltr256:
  .long 0,.Ltr256e-.Ltr256,.Ltr256n-.Ltr256
- .asciz "현재 사용자에게만 설치하며 관리자 권한이 필요 없습니다."
+ .asciz "인쇄(&N)...\tCtrl+P"
 .Ltr256n:
- .asciz "Installed for the current user only; no administrator rights are needed."
+ .asciz "Pri&nt...\tCtrl+P"
  .p2align 2
 .Ltr256e:
 .Ltr257:
  .long 0,.Ltr257e-.Ltr257,.Ltr257n-.Ltr257
- .asciz "설치할 위치와 항목을 고르세요."
+ .asciz "다른 형식으로 변환(&X)...\tCtrl+E"
 .Ltr257n:
- .asciz "Choose where to install and what to set up."
+ .asciz "Convert (&X)...\tCtrl+E"
  .p2align 2
 .Ltr257e:
 .Ltr258:
  .long 0,.Ltr258e-.Ltr258,.Ltr258n-.Ltr258
- .asciz "설치 위치(&L)"
+ .asciz "이 쪽을 그림으로 복사(&C)\tCtrl+Shift+A"
 .Ltr258n:
- .asciz "Install &location"
+ .asciz "&Copy this page as a picture\tCtrl+Shift+A"
  .p2align 2
 .Ltr258e:
 .Ltr259:
  .long 0,.Ltr259e-.Ltr259,.Ltr259n-.Ltr259
- .asciz "찾아보기(&B)..."
+ .asciz "단축키 보기(&H)\tF1"
 .Ltr259n:
- .asciz "&Browse..."
+ .asciz "S&hortcuts\tF1"
  .p2align 2
 .Ltr259e:
 .Ltr260:
  .long 0,.Ltr260e-.Ltr260,.Ltr260n-.Ltr260
- .asciz "설치"
+ .asciz "페이지 목록 패널(&P)\tF4"
 .Ltr260n:
- .asciz "Install"
+ .asciz "&Page list panel\tF4"
  .p2align 2
 .Ltr260e:
 .Ltr261:
  .long 0,.Ltr261e-.Ltr261,.Ltr261n-.Ltr261
- .asciz "INK PDF %s  ·  초경량 PDF 뷰어와 편집기"
+ .asciz "%u / %u쪽  ·  %u × %u mm"
 .Ltr261n:
- .asciz "INK PDF %s  ·  an ultra-light PDF viewer and editor"
+ .asciz "Page %u of %u  ·  %u × %u mm"
  .p2align 2
 .Ltr261e:
 .Ltr262:
  .long 0,.Ltr262e-.Ltr262,.Ltr262n-.Ltr262
- .asciz "설치했습니다.\n\nWindows에서는 기본 PDF 앱을 사용자가 직접 골라야 합니다.\n확인을 누르면 설정 화면이 열립니다. 여기서 .pdf의 기본 앱을 INK PDF로 선택하세요."
+ .asciz "설치 위치는 C:\\폴더 같은 전체 경로로 입력하세요. 드라이브 자체에는 설치할 수 없습니다."
 .Ltr262n:
- .asciz "Installed.\n\nOn Windows you have to choose the default PDF app yourself.\nPress OK to open Settings, and choose INK PDF as the default app for .pdf."
+ .asciz "Enter the install location as a full path such as C:\\Folder. It cannot be installed on a drive itself."
  .p2align 2
 .Ltr262e:
 .Ltr263:
  .long 0,.Ltr263e-.Ltr263,.Ltr263n-.Ltr263
- .asciz "실행 중인 INK PDF 창을 모두 닫은 다음 다시 시도를 누르세요."
+ .asciz "설치할 위치 선택"
 .Ltr263n:
- .asciz "Close every running INK PDF window, then press Retry."
+ .asciz "Choose where to install"
  .p2align 2
 .Ltr263e:
 .Ltr264:
  .long 0,.Ltr264e-.Ltr264,.Ltr264n-.Ltr264
- .asciz "INK PDF를 제거할까요?\n\nPDF 문서는 지워지지 않습니다."
+ .asciz "PDF 보기, 편집, 병합"
 .Ltr264n:
- .asciz "Remove INK PDF?\n\nYour PDF documents are not deleted."
+ .asciz "View, edit and merge PDFs"
  .p2align 2
 .Ltr264e:
 .Ltr265:
  .long 0,.Ltr265e-.Ltr265,.Ltr265n-.Ltr265
- .asciz "INK PDF를 제거했습니다."
+ .asciz "이 위치에 폴더를 만들 수 없습니다. 권한이 없는 위치일 수 있습니다(예: Program Files). 다른 위치를 고르세요."
 .Ltr265n:
- .asciz "INK PDF was removed."
+ .asciz "A folder cannot be created here. You may not have permission for this location (for example Program Files). Choose another location."
  .p2align 2
 .Ltr265e:
 .Ltr266:
  .long 0,.Ltr266e-.Ltr266,.Ltr266n-.Ltr266
- .asciz "한 쪽씩\t3"
+ .asciz "프로그램 파일을 복사하지 못했습니다. 실행 중인 INK PDF를 모두 닫거나, 쓰기 권한이 있는 다른 위치를 고르세요."
 .Ltr266n:
- .asciz "One page\t3"
+ .asciz "The program file could not be copied. Close every running INK PDF, or choose another location you can write to."
  .p2align 2
 .Ltr266e:
 .Ltr267:
  .long 0,.Ltr267e-.Ltr267,.Ltr267n-.Ltr267
- .asciz "한 쪽 연속\t4"
+ .asciz "설치는 끝났지만 바로가기를 만들지 못했습니다."
 .Ltr267n:
- .asciz "One page, scrolling\t4"
+ .asciz "Installation finished, but the shortcuts could not be created."
  .p2align 2
 .Ltr267e:
 .Ltr268:
  .long 0,.Ltr268e-.Ltr268,.Ltr268n-.Ltr268
- .asciz "두 쪽씩\t5"
+ .asciz "INK PDF 설치"
 .Ltr268n:
- .asciz "Two pages\t5"
+ .asciz "INK PDF Setup"
  .p2align 2
 .Ltr268e:
 .Ltr269:
  .long 0,.Ltr269e-.Ltr269,.Ltr269n-.Ltr269
- .asciz "두 쪽 연속\t6"
+ .asciz "PDF 파일을 INK PDF에 연결(&P)"
 .Ltr269n:
- .asciz "Two pages, scrolling\t6"
+ .asciz "Open &PDF files with INK PDF"
  .p2align 2
 .Ltr269e:
 .Ltr270:
  .long 0,.Ltr270e-.Ltr270,.Ltr270n-.Ltr270
- .asciz "첫 쪽은 표지로 따로\t7"
+ .asciz "바탕화면에 바로가기 만들기(&D)"
 .Ltr270n:
- .asciz "First page alone, as a cover\t7"
+ .asciz "Create a shortcut on the &desktop"
  .p2align 2
 .Ltr270e:
 .Ltr271:
  .long 0,.Ltr271e-.Ltr271,.Ltr271n-.Ltr271
- .asciz "프레젠테이션"
+ .asciz "시작 메뉴에 바로가기 만들기(&M)"
 .Ltr271n:
- .asciz "Presentation"
+ .asciz "Create a shortcut in the Start &menu"
  .p2align 2
 .Ltr271e:
 .Ltr272:
  .long 0,.Ltr272e-.Ltr272,.Ltr272n-.Ltr272
- .asciz "프레젠테이션이 끝났습니다. 한 번 더 넘기면 닫힙니다."
+ .asciz "새 버전이 있는지 하루에 한 번 확인(&U)"
 .Ltr272n:
- .asciz "End of the presentation. Go on once more to close it."
+ .asciz "Check for a new version once a day (&U)"
  .p2align 2
 .Ltr272e:
 .Ltr273:
  .long 0,.Ltr273e-.Ltr273,.Ltr273n-.Ltr273
- .asciz "%u쪽으로 이동: Enter"
+ .asciz "현재 사용자에게만 설치하며 관리자 권한이 필요 없습니다."
 .Ltr273n:
- .asciz "Go to page %u: Enter"
+ .asciz "Installed for the current user only; no administrator rights are needed."
  .p2align 2
 .Ltr273e:
 .Ltr274:
  .long 0,.Ltr274e-.Ltr274,.Ltr274n-.Ltr274
- .asciz "PNG, JPG, BMP, GIF, TIFF 이미지를 불러오세요.\n\n흰 종이에 찍은 도장이나 서명을 스캔하거나 촬영한 그림이면 됩니다."
+ .asciz "설치할 위치와 항목을 고르세요."
 .Ltr274n:
- .asciz "Load a PNG, JPG, BMP, GIF or TIFF picture.\n\nA scan or photo of a stamp or signature on white paper will do."
+ .asciz "Choose where to install and what to set up."
  .p2align 2
 .Ltr274e:
 .Ltr275:
  .long 0,.Ltr275e-.Ltr275,.Ltr275n-.Ltr275
- .asciz "%u × %u 픽셀\n\n문서를 누르면 찍히고, 끌면 원하는 크기로 찍힙니다."
+ .asciz "설치 위치(&L)"
 .Ltr275n:
- .asciz "%u × %u pixels\n\nClick the document to place it, or drag to place it at the size you want."
+ .asciz "Install &location"
  .p2align 2
 .Ltr275e:
 .Ltr276:
  .long 0,.Ltr276e-.Ltr276,.Ltr276n-.Ltr276
- .asciz "바둑판 무늬가 보이는 곳은 투명하게 찍힙니다. 불러온 그림은 원본 그대로 목록에 저장되고, 고른 설정은 언제든 다시 바꿀 수 있습니다. 도장 모드에서 도장 단추를 한 번 더 누르면 이 창이 열립니다."
+ .asciz "찾아보기(&B)..."
 .Ltr276n:
- .asciz "Where the checkerboard shows, the stamp is transparent. A loaded picture is kept in the list as it is, and you can change the settings any time. Click the stamp button once more in stamp mode to open this window."
+ .asciz "&Browse..."
  .p2align 2
 .Ltr276e:
 .Ltr277:
  .long 0,.Ltr277e-.Ltr277,.Ltr277n-.Ltr277
- .asciz "이미지 불러오기(&O)..."
+ .asciz "설치"
 .Ltr277n:
- .asciz "&Open picture..."
+ .asciz "Install"
  .p2align 2
 .Ltr277e:
 .Ltr278:
  .long 0,.Ltr278e-.Ltr278,.Ltr278n-.Ltr278
- .asciz "PNG로 저장(&S)..."
+ .asciz "INK PDF %s  ·  초경량 PDF 뷰어와 편집기"
 .Ltr278n:
- .asciz "&Save as PNG..."
+ .asciz "INK PDF %s  ·  an ultra-light PDF viewer and editor"
  .p2align 2
 .Ltr278e:
 .Ltr279:
  .long 0,.Ltr279e-.Ltr279,.Ltr279n-.Ltr279
- .asciz "배경 제거 - 누끼(&B)"
+ .asciz "설치했습니다.\n\nWindows에서는 기본 PDF 앱을 사용자가 직접 골라야 합니다.\n확인을 누르면 설정 화면이 열립니다. 여기서 .pdf의 기본 앱을 INK PDF로 선택하세요."
 .Ltr279n:
- .asciz "Remove &background"
+ .asciz "Installed.\n\nOn Windows you have to choose the default PDF app yourself.\nPress OK to open Settings, and choose INK PDF as the default app for .pdf."
  .p2align 2
 .Ltr279e:
 .Ltr280:
  .long 0,.Ltr280e-.Ltr280,.Ltr280n-.Ltr280
- .asciz "배경으로 볼 범위(&T)"
+ .asciz "실행 중인 INK PDF 창을 모두 닫은 다음 다시 시도를 누르세요."
 .Ltr280n:
- .asciz "Background &tolerance"
+ .asciz "Close every running INK PDF window, then press Retry."
  .p2align 2
 .Ltr280e:
 .Ltr281:
  .long 0,.Ltr281e-.Ltr281,.Ltr281n-.Ltr281
- .asciz "원래 색(&N)"
+ .asciz "INK PDF를 제거할까요?\n\nPDF 문서는 지워지지 않습니다."
 .Ltr281n:
- .asciz "Origi&nal colours"
+ .asciz "Remove INK PDF?\n\nYour PDF documents are not deleted."
  .p2align 2
 .Ltr281e:
 .Ltr282:
  .long 0,.Ltr282e-.Ltr282,.Ltr282n-.Ltr282
- .asciz "흑백(&G)"
+ .asciz "INK PDF를 제거했습니다."
 .Ltr282n:
- .asciz "Black and white (&G)"
+ .asciz "INK PDF was removed."
  .p2align 2
 .Ltr282e:
 .Ltr283:
  .long 0,.Ltr283e-.Ltr283,.Ltr283n-.Ltr283
- .asciz "붉은색 - 인주(&R)"
+ .asciz "한 쪽씩\t3"
 .Ltr283n:
- .asciz "&Red (seal ink)"
+ .asciz "One page\t3"
  .p2align 2
 .Ltr283e:
 .Ltr284:
  .long 0,.Ltr284e-.Ltr284,.Ltr284n-.Ltr284
- .asciz "저장한 도장(&L)"
+ .asciz "한 쪽 연속\t4"
 .Ltr284n:
- .asciz "Saved stamps (&L)"
+ .asciz "One page, scrolling\t4"
  .p2align 2
 .Ltr284e:
 .Ltr285:
  .long 0,.Ltr285e-.Ltr285,.Ltr285n-.Ltr285
- .asciz "목록에서 삭제(&D)"
+ .asciz "두 쪽씩\t5"
 .Ltr285n:
- .asciz "&Delete from list"
+ .asciz "Two pages\t5"
  .p2align 2
 .Ltr285e:
 .Ltr286:
  .long 0,.Ltr286e-.Ltr286,.Ltr286n-.Ltr286
- .asciz "도장 찍기"
+ .asciz "두 쪽 연속\t6"
 .Ltr286n:
- .asciz "Place stamp"
+ .asciz "Two pages, scrolling\t6"
  .p2align 2
 .Ltr286e:
 .Ltr287:
  .long 0,.Ltr287e-.Ltr287,.Ltr287n-.Ltr287
- .asciz "이 이미지를 열 수 없습니다."
+ .asciz "첫 쪽은 표지로 따로\t7"
 .Ltr287n:
- .asciz "This picture cannot be opened."
+ .asciz "First page alone, as a cover\t7"
  .p2align 2
 .Ltr287e:
 .Ltr288:
  .long 0,.Ltr288e-.Ltr288,.Ltr288n-.Ltr288
- .asciz "PNG 파일을 저장하지 못했습니다."
+ .asciz "프레젠테이션"
 .Ltr288n:
- .asciz "The PNG file could not be saved."
+ .asciz "Presentation"
  .p2align 2
 .Ltr288e:
 .Ltr289:
  .long 0,.Ltr289e-.Ltr289,.Ltr289n-.Ltr289
- .asciz "이 도장을 저장 목록에서 지울까요?"
+ .asciz "프레젠테이션이 끝났습니다. 한 번 더 넘기면 닫힙니다."
 .Ltr289n:
- .asciz "Remove this stamp from the saved list?"
+ .asciz "End of the presentation. Go on once more to close it."
  .p2align 2
 .Ltr289e:
 .Ltr290:
  .long 0,.Ltr290e-.Ltr290,.Ltr290n-.Ltr290
- .asciz "도장 이미지를 PDF에 넣을 형식으로 바꾸지 못했습니다."
+ .asciz "%u쪽으로 이동: Enter"
 .Ltr290n:
- .asciz "The stamp picture could not be converted to a form that fits in the PDF."
+ .asciz "Go to page %u: Enter"
  .p2align 2
 .Ltr290e:
 .Ltr291:
  .long 0,.Ltr291e-.Ltr291,.Ltr291n-.Ltr291
- .asciz "원래 색\n배경 그대로"
+ .asciz "PNG, JPG, BMP, GIF, TIFF 이미지를 불러오세요.\n\n흰 종이에 찍은 도장이나 서명을 스캔하거나 촬영한 그림이면 됩니다."
 .Ltr291n:
- .asciz "Original colours\nKeep background"
+ .asciz "Load a PNG, JPG, BMP, GIF or TIFF picture.\n\nA scan or photo of a stamp or signature on white paper will do."
  .p2align 2
 .Ltr291e:
 .Ltr292:
  .long 0,.Ltr292e-.Ltr292,.Ltr292n-.Ltr292
- .asciz "원래 색\n배경 제거"
+ .asciz "%u × %u 픽셀\n\n문서를 누르면 찍히고, 끌면 원하는 크기로 찍힙니다."
 .Ltr292n:
- .asciz "Original colours\nRemove background"
+ .asciz "%u × %u pixels\n\nClick the document to place it, or drag to place it at the size you want."
  .p2align 2
 .Ltr292e:
 .Ltr293:
  .long 0,.Ltr293e-.Ltr293,.Ltr293n-.Ltr293
- .asciz "흑백\n배경 그대로"
+ .asciz "바둑판 무늬가 보이는 곳은 투명하게 찍힙니다. 불러온 그림은 원본 그대로 목록에 저장되고, 고른 설정은 언제든 다시 바꿀 수 있습니다. 도장 모드에서 도장 단추를 한 번 더 누르면 이 창이 열립니다."
 .Ltr293n:
- .asciz "Black and white\nKeep background"
+ .asciz "Where the checkerboard shows, the stamp is transparent. A loaded picture is kept in the list as it is, and you can change the settings any time. Click the stamp button once more in stamp mode to open this window."
  .p2align 2
 .Ltr293e:
 .Ltr294:
  .long 0,.Ltr294e-.Ltr294,.Ltr294n-.Ltr294
- .asciz "흑백\n배경 제거"
+ .asciz "이미지 불러오기(&O)..."
 .Ltr294n:
- .asciz "Black and white\nRemove background"
+ .asciz "&Open picture..."
  .p2align 2
 .Ltr294e:
 .Ltr295:
  .long 0,.Ltr295e-.Ltr295,.Ltr295n-.Ltr295
- .asciz "붉은색\n배경 그대로"
+ .asciz "PNG로 저장(&S)..."
 .Ltr295n:
- .asciz "Red\nKeep background"
+ .asciz "&Save as PNG..."
  .p2align 2
 .Ltr295e:
 .Ltr296:
  .long 0,.Ltr296e-.Ltr296,.Ltr296n-.Ltr296
- .asciz "붉은색\n배경 제거"
+ .asciz "배경 제거 - 누끼(&B)"
 .Ltr296n:
- .asciz "Red\nRemove background"
+ .asciz "Remove &background"
  .p2align 2
 .Ltr296e:
 .Ltr297:
  .long 0,.Ltr297e-.Ltr297,.Ltr297n-.Ltr297
- .asciz "새 창을 열지 못했습니다."
+ .asciz "배경으로 볼 범위(&T)"
 .Ltr297n:
- .asciz "Could not open a new window."
+ .asciz "Background &tolerance"
  .p2align 2
 .Ltr297e:
 .Ltr298:
  .long 0,.Ltr298e-.Ltr298,.Ltr298n-.Ltr298
- .asciz "새 창으로 옮기려면 탭이 두 개 이상 열려 있어야 합니다."
+ .asciz "원래 색(&N)"
 .Ltr298n:
- .asciz "To move a tab to a new window, two or more tabs must be open."
+ .asciz "Origi&nal colours"
  .p2align 2
 .Ltr298e:
 .Ltr299:
  .long 0,.Ltr299e-.Ltr299,.Ltr299n-.Ltr299
- .asciz "새 창으로 분리(&W)\tCtrl+Shift+N"
+ .asciz "흑백(&G)"
 .Ltr299n:
- .asciz "Detach to a new &window\tCtrl+Shift+N"
+ .asciz "Black and white (&G)"
  .p2align 2
 .Ltr299e:
 .Ltr300:
  .long 0,.Ltr300e-.Ltr300,.Ltr300n-.Ltr300
- .asciz "선택한 탭 %u개 닫기(&C)\tCtrl+W"
+ .asciz "붉은색 - 인주(&R)"
 .Ltr300n:
- .asciz "&Close the %u selected tabs\tCtrl+W"
+ .asciz "&Red (seal ink)"
  .p2align 2
 .Ltr300e:
 .Ltr301:
  .long 0,.Ltr301e-.Ltr301,.Ltr301n-.Ltr301
- .asciz "탭 닫기(&C)\tCtrl+W"
+ .asciz "저장한 도장(&L)"
 .Ltr301n:
- .asciz "&Close tab\tCtrl+W"
+ .asciz "Saved stamps (&L)"
  .p2align 2
 .Ltr301e:
 .Ltr302:
  .long 0,.Ltr302e-.Ltr302,.Ltr302n-.Ltr302
- .asciz "다른 탭 모두 닫기(&O)"
+ .asciz "목록에서 삭제(&D)"
 .Ltr302n:
- .asciz "Close all &other tabs"
+ .asciz "&Delete from list"
  .p2align 2
 .Ltr302e:
 .Ltr303:
  .long 0,.Ltr303e-.Ltr303,.Ltr303n-.Ltr303
- .asciz "탭은 32개까지 열 수 있습니다."
+ .asciz "도장 찍기"
 .Ltr303n:
- .asciz "Up to 32 tabs can be opened."
+ .asciz "Place stamp"
  .p2align 2
 .Ltr303e:
 .Ltr304:
  .long 0,.Ltr304e-.Ltr304,.Ltr304n-.Ltr304
- .asciz "글꼴 검색"
+ .asciz "이 이미지를 열 수 없습니다."
 .Ltr304n:
- .asciz "Search fonts"
+ .asciz "This picture cannot be opened."
  .p2align 2
 .Ltr304e:
 .Ltr305:
  .long 0,.Ltr305e-.Ltr305,.Ltr305n-.Ltr305
- .asciz "형광"
+ .asciz "PNG 파일을 저장하지 못했습니다."
 .Ltr305n:
- .asciz "Marker"
+ .asciz "The PNG file could not be saved."
  .p2align 2
 .Ltr305e:
 .Ltr306:
  .long 0,.Ltr306e-.Ltr306,.Ltr306n-.Ltr306
- .asciz "밑줄"
+ .asciz "이 도장을 저장 목록에서 지울까요?"
 .Ltr306n:
- .asciz "Underline"
+ .asciz "Remove this stamp from the saved list?"
  .p2align 2
 .Ltr306e:
 .Ltr307:
  .long 0,.Ltr307e-.Ltr307,.Ltr307n-.Ltr307
- .asciz "취소선"
+ .asciz "도장 이미지를 PDF에 넣을 형식으로 바꾸지 못했습니다."
 .Ltr307n:
- .asciz "Strike"
+ .asciz "The stamp picture could not be converted to a form that fits in the PDF."
  .p2align 2
 .Ltr307e:
 .Ltr308:
  .long 0,.Ltr308e-.Ltr308,.Ltr308n-.Ltr308
- .asciz "글줄이나 그림을 누르면 그 위에 상자가 생깁니다"
+ .asciz "원래 색\n배경 그대로"
 .Ltr308n:
- .asciz "Click a line or a picture to put a box on it"
+ .asciz "Original colours\nKeep background"
  .p2align 2
 .Ltr308e:
 .Ltr309:
  .long 0,.Ltr309e-.Ltr309,.Ltr309n-.Ltr309
- .asciz "개인정보 찾아 가리기"
+ .asciz "원래 색\n배경 제거"
 .Ltr309n:
- .asciz "Find and cover private data"
+ .asciz "Original colours\nRemove background"
  .p2align 2
 .Ltr309e:
 .Ltr310:
  .long 0,.Ltr310e-.Ltr310,.Ltr310n-.Ltr310
- .asciz "주민등록번호"
+ .asciz "흑백\n배경 그대로"
 .Ltr310n:
- .asciz "ID numbers"
+ .asciz "Black and white\nKeep background"
  .p2align 2
 .Ltr310e:
 .Ltr311:
  .long 0,.Ltr311e-.Ltr311,.Ltr311n-.Ltr311
- .asciz "전화번호"
+ .asciz "흑백\n배경 제거"
 .Ltr311n:
- .asciz "Phone numbers"
+ .asciz "Black and white\nRemove background"
  .p2align 2
 .Ltr311e:
 .Ltr312:
  .long 0,.Ltr312e-.Ltr312,.Ltr312n-.Ltr312
- .asciz "이메일 주소"
+ .asciz "붉은색\n배경 그대로"
 .Ltr312n:
- .asciz "Email addresses"
+ .asciz "Red\nKeep background"
  .p2align 2
 .Ltr312e:
 .Ltr313:
  .long 0,.Ltr313e-.Ltr313,.Ltr313n-.Ltr313
- .asciz "모두 찾아 가리기"
+ .asciz "붉은색\n배경 제거"
 .Ltr313n:
- .asciz "Find all"
+ .asciz "Red\nRemove background"
  .p2align 2
 .Ltr313e:
 .Ltr314:
  .long 0,.Ltr314e-.Ltr314,.Ltr314n-.Ltr314
- .asciz "가린 곳을 확정"
+ .asciz "새 창을 열지 못했습니다."
 .Ltr314n:
- .asciz "Make the covers final"
+ .asciz "Could not open a new window."
  .p2align 2
 .Ltr314e:
 .Ltr315:
  .long 0,.Ltr315e-.Ltr315,.Ltr315n-.Ltr315
- .asciz "확정하여 저장..."
+ .asciz "새 창으로 옮기려면 탭이 두 개 이상 열려 있어야 합니다."
 .Ltr315n:
- .asciz "Make final and save..."
+ .asciz "To move a tab to a new window, two or more tabs must be open."
  .p2align 2
 .Ltr315e:
 .Ltr316:
  .long 0,.Ltr316e-.Ltr316,.Ltr316n-.Ltr316
- .asciz "끌어서 고른 곳이나 누른 그림을 복사합니다"
+ .asciz "새 창으로 분리(&W)\tCtrl+Shift+N"
 .Ltr316n:
- .asciz "Copies what you drag over or click"
+ .asciz "Detach to a new &window\tCtrl+Shift+N"
  .p2align 2
 .Ltr316e:
 .Ltr317:
  .long 0,.Ltr317e-.Ltr317,.Ltr317n-.Ltr317
- .asciz "이 쪽 전체 (Ctrl+Shift+A)"
+ .asciz "선택한 탭 %u개 닫기(&C)\tCtrl+W"
 .Ltr317n:
- .asciz "This whole page (Ctrl+Shift+A)"
+ .asciz "&Close the %u selected tabs\tCtrl+W"
  .p2align 2
 .Ltr317e:
 .Ltr318:
  .long 0,.Ltr318e-.Ltr318,.Ltr318n-.Ltr318
- .asciz "화면에서 영역 고르기 (Ctrl+Shift+C)"
+ .asciz "탭 닫기(&C)\tCtrl+W"
 .Ltr318n:
- .asciz "Area of the screen (Ctrl+Shift+C)"
+ .asciz "&Close tab\tCtrl+W"
  .p2align 2
 .Ltr318e:
 .Ltr319:
  .long 0,.Ltr319e-.Ltr319,.Ltr319n-.Ltr319
- .asciz "화면 전체"
+ .asciz "다른 탭 모두 닫기(&O)"
 .Ltr319n:
- .asciz "Whole screen"
+ .asciz "Close all &other tabs"
  .p2align 2
 .Ltr319e:
 .Ltr320:
  .long 0,.Ltr320e-.Ltr320,.Ltr320n-.Ltr320
- .asciz "클립보드에 복사하면서"
+ .asciz "탭은 32개까지 열 수 있습니다."
 .Ltr320n:
- .asciz "Besides the clipboard"
+ .asciz "Up to 32 tabs can be opened."
  .p2align 2
 .Ltr320e:
 .Ltr321:
  .long 0,.Ltr321e-.Ltr321,.Ltr321n-.Ltr321
- .asciz "PNG 파일로도 저장: 끔"
+ .asciz "글꼴 검색"
 .Ltr321n:
- .asciz "Save as PNG too: off"
+ .asciz "Search fonts"
  .p2align 2
 .Ltr321e:
 .Ltr322:
  .long 0,.Ltr322e-.Ltr322,.Ltr322n-.Ltr322
- .asciz "PNG 파일로도 저장: 켬"
+ .asciz "형광"
 .Ltr322n:
- .asciz "Save as PNG too: on"
+ .asciz "Marker"
  .p2align 2
 .Ltr322e:
 .Ltr323:
  .long 0,.Ltr323e-.Ltr323,.Ltr323n-.Ltr323
- .asciz "글꼴"
+ .asciz "밑줄"
 .Ltr323n:
- .asciz "Font"
+ .asciz "Underline"
  .p2align 2
 .Ltr323e:
 .Ltr324:
  .long 0,.Ltr324e-.Ltr324,.Ltr324n-.Ltr324
- .asciz "글자 크기"
+ .asciz "취소선"
 .Ltr324n:
- .asciz "Text size"
+ .asciz "Strike"
  .p2align 2
 .Ltr324e:
 .Ltr325:
  .long 0,.Ltr325e-.Ltr325,.Ltr325n-.Ltr325
- .asciz "글자 모양"
+ .asciz "글줄이나 그림을 누르면 그 위에 상자가 생깁니다"
 .Ltr325n:
- .asciz "Text style"
+ .asciz "Click a line or a picture to put a box on it"
  .p2align 2
 .Ltr325e:
 .Ltr326:
  .long 0,.Ltr326e-.Ltr326,.Ltr326n-.Ltr326
- .asciz "굵기"
+ .asciz "개인정보 찾아 가리기"
 .Ltr326n:
- .asciz "Thickness"
+ .asciz "Find and cover private data"
  .p2align 2
 .Ltr326e:
 .Ltr327:
  .long 0,.Ltr327e-.Ltr327,.Ltr327n-.Ltr327
- .asciz "모양"
+ .asciz "주민등록번호"
 .Ltr327n:
- .asciz "Shape"
+ .asciz "ID numbers"
  .p2align 2
 .Ltr327e:
 .Ltr328:
  .long 0,.Ltr328e-.Ltr328,.Ltr328n-.Ltr328
- .asciz "도구의 색"
+ .asciz "전화번호"
 .Ltr328n:
- .asciz "Tool colour"
+ .asciz "Phone numbers"
  .p2align 2
 .Ltr328e:
 .Ltr329:
  .long 0,.Ltr329e-.Ltr329,.Ltr329n-.Ltr329
- .asciz "기본 색"
+ .asciz "이메일 주소"
 .Ltr329n:
- .asciz "Basic colours"
+ .asciz "Email addresses"
  .p2align 2
 .Ltr329e:
 .Ltr330:
  .long 0,.Ltr330e-.Ltr330,.Ltr330n-.Ltr330
- .asciz "최근에 쓴 색"
+ .asciz "모두 찾아 가리기"
 .Ltr330n:
- .asciz "Recent colours"
+ .asciz "Find all"
  .p2align 2
 .Ltr330e:
 .Ltr331:
  .long 0,.Ltr331e-.Ltr331,.Ltr331n-.Ltr331
- .asciz "다른 색..."
+ .asciz "가린 곳을 확정"
 .Ltr331n:
- .asciz "More colours..."
+ .asciz "Make the covers final"
  .p2align 2
 .Ltr331e:
 .Ltr332:
  .long 0,.Ltr332e-.Ltr332,.Ltr332n-.Ltr332
- .asciz "새 버전을 확인하는 중"
+ .asciz "확정하여 저장..."
 .Ltr332n:
- .asciz "Checking for a new version"
+ .asciz "Make final and save..."
  .p2align 2
 .Ltr332e:
 .Ltr333:
  .long 0,.Ltr333e-.Ltr333,.Ltr333n-.Ltr333
- .asciz "최신 버전을 사용하고 있습니다"
+ .asciz "끌어서 고른 곳이나 누른 그림을 복사합니다"
 .Ltr333n:
- .asciz "You are using the latest version"
+ .asciz "Copies what you drag over or click"
  .p2align 2
 .Ltr333e:
 .Ltr334:
  .long 0,.Ltr334e-.Ltr334,.Ltr334n-.Ltr334
- .asciz "새 버전 %s 업데이트가 있습니다"
+ .asciz "이 쪽 전체 (Ctrl+Shift+A)"
 .Ltr334n:
- .asciz "Version %s is available"
+ .asciz "This whole page (Ctrl+Shift+A)"
  .p2align 2
 .Ltr334e:
 .Ltr335:
  .long 0,.Ltr335e-.Ltr335,.Ltr335n-.Ltr335
- .asciz "새 버전 %s 받는 중"
+ .asciz "화면에서 영역 고르기 (Ctrl+Shift+C)"
 .Ltr335n:
- .asciz "Downloading version %s"
+ .asciz "Area of the screen (Ctrl+Shift+C)"
  .p2align 2
 .Ltr335e:
 .Ltr336:
  .long 0,.Ltr336e-.Ltr336,.Ltr336n-.Ltr336
- .asciz "%s 버전으로 업데이트했습니다"
+ .asciz "화면 전체"
 .Ltr336n:
- .asciz "Updated to version %s"
+ .asciz "Whole screen"
  .p2align 2
 .Ltr336e:
 .Ltr337:
  .long 0,.Ltr337e-.Ltr337,.Ltr337n-.Ltr337
- .asciz "새 버전을 확인하지 못했습니다"
+ .asciz "클립보드에 복사하면서"
 .Ltr337n:
- .asciz "Could not check for a new version"
+ .asciz "Besides the clipboard"
  .p2align 2
 .Ltr337e:
 .Ltr338:
  .long 0,.Ltr338e-.Ltr338,.Ltr338n-.Ltr338
- .asciz "프로그램 파일을 바꾸지 못했습니다"
+ .asciz "PNG 파일로도 저장: 끔"
 .Ltr338n:
- .asciz "Could not replace the program file"
+ .asciz "Save as PNG too: off"
  .p2align 2
 .Ltr338e:
 .Ltr339:
  .long 0,.Ltr339e-.Ltr339,.Ltr339n-.Ltr339
- .asciz "업데이트를 받지 못했습니다"
+ .asciz "PNG 파일로도 저장: 켬"
 .Ltr339n:
- .asciz "Could not download the update"
+ .asciz "Save as PNG too: on"
  .p2align 2
 .Ltr339e:
 .Ltr340:
  .long 0,.Ltr340e-.Ltr340,.Ltr340n-.Ltr340
- .asciz "현재 버전 %s"
+ .asciz "글꼴"
 .Ltr340n:
- .asciz "Current version %s"
+ .asciz "Font"
  .p2align 2
 .Ltr340e:
 .Ltr341:
  .long 0,.Ltr341e-.Ltr341,.Ltr341n-.Ltr341
- .asciz "다시 시작하면 새 버전으로 열립니다."
+ .asciz "글자 크기"
 .Ltr341n:
- .asciz "It opens as the new version after a restart."
+ .asciz "Text size"
  .p2align 2
 .Ltr341e:
 .Ltr342:
  .long 0,.Ltr342e-.Ltr342,.Ltr342n-.Ltr342
- .asciz "인터넷 연결을 확인하고 다시 시도하세요."
+ .asciz "글자 모양"
 .Ltr342n:
- .asciz "Check your internet connection and try again."
+ .asciz "Text style"
  .p2align 2
 .Ltr342e:
 .Ltr343:
  .long 0,.Ltr343e-.Ltr343,.Ltr343n-.Ltr343
- .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
+ .asciz "굵기"
 .Ltr343n:
- .asciz "Close the other INK PDF windows and try again."
+ .asciz "Thickness"
  .p2align 2
 .Ltr343e:
 .Ltr344:
  .long 0,.Ltr344e-.Ltr344,.Ltr344n-.Ltr344
- .asciz "지금 업데이트"
+ .asciz "모양"
 .Ltr344n:
- .asciz "Update now"
+ .asciz "Shape"
  .p2align 2
 .Ltr344e:
 .Ltr345:
  .long 0,.Ltr345e-.Ltr345,.Ltr345n-.Ltr345
- .asciz "나중에"
+ .asciz "도구의 색"
 .Ltr345n:
- .asciz "Later"
+ .asciz "Tool colour"
  .p2align 2
 .Ltr345e:
 .Ltr346:
  .long 0,.Ltr346e-.Ltr346,.Ltr346n-.Ltr346
- .asciz "지금 다시 시작"
+ .asciz "기본 색"
 .Ltr346n:
- .asciz "Restart now"
+ .asciz "Basic colours"
  .p2align 2
 .Ltr346e:
 .Ltr347:
  .long 0,.Ltr347e-.Ltr347,.Ltr347n-.Ltr347
- .asciz "다시 시도"
+ .asciz "최근에 쓴 색"
 .Ltr347n:
- .asciz "Try again"
+ .asciz "Recent colours"
  .p2align 2
 .Ltr347e:
+.Ltr348:
+ .long 0,.Ltr348e-.Ltr348,.Ltr348n-.Ltr348
+ .asciz "다른 색..."
+.Ltr348n:
+ .asciz "More colours..."
+ .p2align 2
+.Ltr348e:
+.Ltr349:
+ .long 0,.Ltr349e-.Ltr349,.Ltr349n-.Ltr349
+ .asciz "새 버전을 확인하는 중"
+.Ltr349n:
+ .asciz "Checking for a new version"
+ .p2align 2
+.Ltr349e:
+.Ltr350:
+ .long 0,.Ltr350e-.Ltr350,.Ltr350n-.Ltr350
+ .asciz "최신 버전을 사용하고 있습니다"
+.Ltr350n:
+ .asciz "You are using the latest version"
+ .p2align 2
+.Ltr350e:
+.Ltr351:
+ .long 0,.Ltr351e-.Ltr351,.Ltr351n-.Ltr351
+ .asciz "새 버전 %s 업데이트가 있습니다"
+.Ltr351n:
+ .asciz "Version %s is available"
+ .p2align 2
+.Ltr351e:
+.Ltr352:
+ .long 0,.Ltr352e-.Ltr352,.Ltr352n-.Ltr352
+ .asciz "새 버전 %s 받는 중"
+.Ltr352n:
+ .asciz "Downloading version %s"
+ .p2align 2
+.Ltr352e:
+.Ltr353:
+ .long 0,.Ltr353e-.Ltr353,.Ltr353n-.Ltr353
+ .asciz "%s 버전으로 업데이트했습니다"
+.Ltr353n:
+ .asciz "Updated to version %s"
+ .p2align 2
+.Ltr353e:
+.Ltr354:
+ .long 0,.Ltr354e-.Ltr354,.Ltr354n-.Ltr354
+ .asciz "새 버전을 확인하지 못했습니다"
+.Ltr354n:
+ .asciz "Could not check for a new version"
+ .p2align 2
+.Ltr354e:
+.Ltr355:
+ .long 0,.Ltr355e-.Ltr355,.Ltr355n-.Ltr355
+ .asciz "프로그램 파일을 바꾸지 못했습니다"
+.Ltr355n:
+ .asciz "Could not replace the program file"
+ .p2align 2
+.Ltr355e:
+.Ltr356:
+ .long 0,.Ltr356e-.Ltr356,.Ltr356n-.Ltr356
+ .asciz "업데이트를 받지 못했습니다"
+.Ltr356n:
+ .asciz "Could not download the update"
+ .p2align 2
+.Ltr356e:
+.Ltr357:
+ .long 0,.Ltr357e-.Ltr357,.Ltr357n-.Ltr357
+ .asciz "현재 버전 %s"
+.Ltr357n:
+ .asciz "Current version %s"
+ .p2align 2
+.Ltr357e:
+.Ltr358:
+ .long 0,.Ltr358e-.Ltr358,.Ltr358n-.Ltr358
+ .asciz "다시 시작하면 새 버전으로 열립니다."
+.Ltr358n:
+ .asciz "It opens as the new version after a restart."
+ .p2align 2
+.Ltr358e:
+.Ltr359:
+ .long 0,.Ltr359e-.Ltr359,.Ltr359n-.Ltr359
+ .asciz "인터넷 연결을 확인하고 다시 시도하세요."
+.Ltr359n:
+ .asciz "Check your internet connection and try again."
+ .p2align 2
+.Ltr359e:
+.Ltr360:
+ .long 0,.Ltr360e-.Ltr360,.Ltr360n-.Ltr360
+ .asciz "다른 INK PDF 창을 닫고 다시 시도하세요."
+.Ltr360n:
+ .asciz "Close the other INK PDF windows and try again."
+ .p2align 2
+.Ltr360e:
+.Ltr361:
+ .long 0,.Ltr361e-.Ltr361,.Ltr361n-.Ltr361
+ .asciz "지금 업데이트"
+.Ltr361n:
+ .asciz "Update now"
+ .p2align 2
+.Ltr361e:
+.Ltr362:
+ .long 0,.Ltr362e-.Ltr362,.Ltr362n-.Ltr362
+ .asciz "나중에"
+.Ltr362n:
+ .asciz "Later"
+ .p2align 2
+.Ltr362e:
+.Ltr363:
+ .long 0,.Ltr363e-.Ltr363,.Ltr363n-.Ltr363
+ .asciz "지금 다시 시작"
+.Ltr363n:
+ .asciz "Restart now"
+ .p2align 2
+.Ltr363e:
+.Ltr364:
+ .long 0,.Ltr364e-.Ltr364,.Ltr364n-.Ltr364
+ .asciz "다시 시도"
+.Ltr364n:
+ .asciz "Try again"
+ .p2align 2
+.Ltr364e:
  .long 0,0,0
 .text
