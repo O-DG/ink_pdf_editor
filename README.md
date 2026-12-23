@@ -8,10 +8,10 @@ INK PDF는 x86-64 어셈블리어로 처음부터 작성한 PDF 프로그램입�
 
 ## 다운로드
 
-**[최신 버전 받기 → InkPdfSetup.exe](https://github.com/O-DG/ink_pdf_viewer/releases/latest/download/InkPdfSetup.exe)**
+**[최신 버전 받기 → InkPdfSetup.exe](https://github.com/O-DG/ink_pdf_editor/releases/latest/download/InkPdfSetup.exe)**
 
 - 지원 환경: Windows 10 (1703 이상) / Windows 11, 64비트
-- 다른 버전과 변경 내역은 [Releases](https://github.com/O-DG/ink_pdf_viewer/releases)에서 볼 수 있습니다.
+- 다른 버전과 변경 내역은 [Releases](https://github.com/O-DG/ink_pdf_editor/releases)에서 볼 수 있습니다.
 
 ## 설치
 

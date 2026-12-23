@@ -8,8 +8,8 @@
 .set UPD_ARGMAX,32000
 .section .rdata,"dr"
 upd_host: .asciz "github.com"
-upd_txt: .asciz "/O-DG/ink_pdf_viewer/releases/latest/download/update.txt"
-upd_exe: .asciz "/O-DG/ink_pdf_viewer/releases/latest/download/InkPdfSetup.exe"
+upd_txt: .asciz "/O-DG/ink_pdf_editor/releases/latest/download/update.txt"
+upd_exe: .asciz "/O-DG/ink_pdf_editor/releases/latest/download/InkPdfSetup.exe"
 s_quoted: .asciz "\"%s\" "
 upd_one: .asciz "1"
 .text

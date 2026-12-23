@@ -18,7 +18,7 @@ reg_base:
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0DisplayName\0INK PDF\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0DisplayIcon\0%s\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0Publisher\0O-DG\0"
- .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0URLInfoAbout\0https://github.com/O-DG/ink_pdf_viewer\0"
+ .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0URLInfoAbout\0https://github.com/O-DG/ink_pdf_editor\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0UninstallString\0\"%s\" /uninstall\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0ModifyPath\0\"%s\" /install\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0DisplayVersion\0"
