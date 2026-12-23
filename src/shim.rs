@@ -32,6 +32,7 @@ core::arch::global_asm!(
     include_str!("capture.s"),
     include_str!("print.s"),
     include_str!("export.s"),
+    include_str!("table.s"),
     include_str!("office.s"),
     include_str!("hwp.s"),
     include_str!("hands.s"),

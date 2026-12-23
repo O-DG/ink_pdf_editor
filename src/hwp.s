@@ -36,6 +36,11 @@ hw_secn: .long 0           # section being written
 hw_inst: .long 0
 hw_first: .long 0          # the paragraph carries the section's settings
 hw_last: .long 0           # it is the last one of its section
+hw_lv: .long 0             # level of the paragraphs: 2 in a cell
+hw_tb: .long 0             # the paragraph carries this table (number + 1)
+ .p2align 3
+hw_tbm: .quad 0            # the margin under the table just written: the distance to what follows
+hw_ph: .quad 0             # the head of the last paragraph written
 .bss
  .p2align 3
 hw_key: .skip 96
@@ -160,7 +165,8 @@ PROC hw_setcs
  xor eax,eax
  mov [rip+hw_key],rax
  mov dword ptr [rip+hw_key+8],0
- mov dword ptr [rip+hw_key+12],0
+ mov eax,[rip+pa_sc]
+ mov [rip+hw_key+12],eax
  mov dword ptr [rip+hw_key],1000
  test rcx,rcx
  jz 1f
@@ -232,7 +238,27 @@ PROC hw_run                # rcx = XR, edx = 1: a blank first
  jnz 2b
  LEAVE_
 # hw_para: the paragraph pa_*
-PROC hw_para
+PROC hw_para,16
+ LOC _tb,0
+ mov eax,[rip+hw_tb]
+ mov [rbp+_tb],eax
+ mov dword ptr [rip+hw_tb],0
+ cmp dword ptr [rip+hw_lv],0
+ jne 10f
+ mov rcx,[rip+hw_tbm]      # (Hangul takes no notice of the distance before a paragraph there)
+ mov qword ptr [rip+hw_tbm],0
+ test rcx,rcx
+ jz 10f
+ cmp dword ptr [rip+ex_new],0
+ jne 10f
+ mov eax,[rip+pa_before]
+ lea eax,[rax+rax*4]
+ mov edx,65000
+ cmp eax,edx
+ cmovg eax,edx
+ mov [rcx],ax
+ mov dword ptr [rip+pa_before],0
+10:
  EB eb_a
  call eb_reset
  EB eb_b
@@ -259,7 +285,10 @@ PROC hw_para
  js 22f
  inv hw_ctl,11,0x67736F20  # "gso "
  jmp 21b
-22: mov dword ptr [rip+hw_key],0
+22: cmp dword ptr [rbp+_tb],0
+ je 23f
+ inv hw_ctl,11,0x74626C20  # "tbl "
+23: mov dword ptr [rip+hw_key],0
  lea rdi,[rip+hw_key]
  xor eax,eax
  mov ecx,11
@@ -286,6 +315,10 @@ PROC hw_para
  mov eax,[rip+pa_both]
  mov [rip+hw_key+16],eax
  mov [rip+hw_key+20],r12d
+ mov eax,[rip+pa_al]
+ mov [rip+hw_key+24],eax
+ mov eax,[rip+pa_r]
+ mov [rip+hw_key+28],eax
  inv hw_id,+eb_kp,32
  mov r12d,eax
  mov eax,[rip+pa_a]
@@ -295,7 +328,9 @@ PROC hw_para
 3: W2 13                    # its end
  inc dword ptr [rip+hw_n]
  EB eb_doc
- REC 0x42,0,24
+ REC 0x42,"[rip+hw_lv]",24
+ mov rax,[rip+eb_doc+8]
+ mov [rip+hw_ph],rax
  mov ebx,[rip+hw_n]
  cmp dword ptr [rip+hw_last],0
  je 31f
@@ -317,19 +352,23 @@ PROC hw_para
  add ebx,ebx
  cmp ebx,2                 # an empty paragraph must not have this record: Hangul calls the file damaged
  je 33f
- REC 0x43,1,ebx
+ mov r12d,[rip+hw_lv]
+ inc r12d
+ REC 0x43,r12d,ebx
  inv xmem,[rip+eb_a],rbx
 33:
  mov ebx,[rip+hw_ncs]
  shl ebx,3
- REC 0x44,1,ebx
+ mov r12d,[rip+hw_lv]
+ inc r12d
+ REC 0x44,r12d,ebx
  inv xmem,[rip+eb_b],rbx
  cmp dword ptr [rip+hw_first],0
  je 4f
  call hw_secd
  mov dword ptr [rip+hw_first],0
 4: test r15d,r15d
- jz 9f
+ jz 6f
  mov rdi,[rip+of_xp]
  mov ebx,[rdi+XP_IM0]
  shl rbx,5
@@ -338,7 +377,132 @@ PROC hw_para
  add rbx,32
  dec r15d
  jnz 5b
+6: mov ecx,[rbp+_tb]
+ test ecx,ecx
+ jz 9f
+ mov dword ptr [rip+ex_new],0
+ dec ecx
+ call hw_table
 9: LEAVE_
+# hw_tabw: ecx = table, edx = how far under the paragraph before: the paragraph it hangs on
+PROC hw_tabw
+ lea esi,[rcx+1]
+ lea ebx,[rdx-20]
+ mov ecx,20
+ call ex_empty
+ mov [rip+pa_before],ebx
+ mov [rip+hw_tb],esi
+ call hw_para
+ LEAVE_
+PROC hw_table,16           # ecx = table: its records
+ LOC _nr,0
+ mov ebx,ecx
+ shl rbx,6
+ add rbx,[rip+eb_tb]
+ inc dword ptr [rip+hw_inst]
+ REC 0x47,1,46
+ W4 0x74626C20
+ W4 0x082A2310             # stands between the lines, from the paragraph's left end
+ W4 0
+ mov eax,[rbx+TB_L]
+ sub eax,[rip+ex_ml]
+ lea eax,[rax+rax*4]
+ W4 eax
+ mov eax,[rbx+TB_R]
+ sub eax,[rbx+TB_L]
+ lea eax,[rax+rax*4]
+ W4 eax
+ mov eax,[rbx+TB_B]
+ sub eax,[rbx+TB_T]
+ lea eax,[rax+rax*4]
+ W4 eax
+ W4 1
+ WZ 8
+ mov r15,[rip+eb_doc+8]
+ sub r15,2
+ mov esi,[rip+hw_inst]
+ add esi,0x30000000
+ W4 esi
+ WZ 6
+ mov esi,[rbx+TB_NY]
+ lea esi,[rsi+rsi+22]
+ REC 0x4D,2,esi
+ W4 6
+ W2 "dword ptr [rbx+TB_NY]"
+ W2 "dword ptr [rbx+TB_NX]"
+ W2 0
+ W2 TC_PAD*5
+ W2 TC_PAD*5
+ W4 0
+ xor edi,edi               # cells that start in each row
+1: mov esi,[rbx+TB_C0]
+ shl rsi,6
+ add rsi,[rip+eb_tc]
+ mov r13d,[rbx+TB_CN]
+ xor r12d,r12d
+2: cmp [rsi+TC_ROW],edi
+ jne 3f
+ inc r12d
+3: add rsi,64
+ dec r13d
+ jnz 2b
+ W2 r12d
+ inc edi
+ cmp edi,[rbx+TB_NY]
+ jb 1b
+ W2 1
+ W2 0
+ mov dword ptr [rip+hw_lv],2
+ xor r14d,r14d
+4: mov esi,[rbx+TB_C0]
+ add esi,r14d
+ shl rsi,6
+ add rsi,[rip+eb_tc]
+ mov eax,[rsi+TC_BD]       # the lines around it and its ground
+ mov [rip+hw_key],eax
+ mov eax,[rsi+TC_FILL]
+ mov [rip+hw_key+4],eax
+ mov eax,[rbx+TB_COL]
+ mov [rip+hw_key+8],eax
+ inv hw_id,+eb_kf,12
+ lea r12d,[rax+2]
+ REC 0x48,2,47
+ mov r13,[rip+eb_doc+8]    # (how many paragraphs: written afterwards)
+ W4 0
+ mov eax,[rsi+TC_VA]
+ shl eax,5
+ W4 eax
+ .irp o,TC_COL,TC_ROW,TC_CS,TC_RS
+ W2 "dword ptr [rsi+\o]"
+ .endr
+ mov edi,[rsi+TC_R]
+ sub edi,[rsi+TC_L]
+ lea edi,[rdi+rdi*4]
+ W4 edi
+ mov eax,[rsi+TC_B]
+ sub eax,[rsi+TC_T]
+ lea eax,[rax+rax*4]
+ W4 eax
+ W2 TC_PAD*5
+ W2 TC_PAD*5
+ W4 0
+ W2 r12d
+ W4 edi
+ WZ 9
+ mov ecx,[rbx+TB_C0]
+ add ecx,r14d
+ lea rdx,[rip+hw_para]
+ call ex_cell_flow
+ mov eax,[rip+fl_n]
+ mov [r13],ax
+ mov rax,[rip+hw_ph]
+ or dword ptr [rax],0x80000000
+ inc r14d
+ cmp r14d,[rbx+TB_CN]
+ jb 4b
+ mov dword ptr [rip+hw_lv],0
+ mov [rip+hw_tbm],r15
+ LEAVE_
 PROC hw_secd               # the settings of the section, and one column
  mov rsi,[rip+of_xp]
  REC 0x47,1,47
@@ -482,16 +646,24 @@ PROC hw_endsec             # the section closes with an empty line of no height
  mov [rip+pa_both],eax
  mov [rip+pa_tn],eax
  mov dword ptr [rip+pa_line],20
+ mov dword ptr [rip+pa_al],0
+ mov dword ptr [rip+pa_r],0
+ mov dword ptr [rip+pa_sc],100
  call hw_para
  mov dword ptr [rip+hw_last],0
  STR rcx,"Section%u"
  call u8w
  inv wsprintfW,+ex_ps2,rax,"dword ptr [rip+hw_secn]"
  inv hw_flush,[rip+ex_sbody],+ex_ps2
+ mov qword ptr [rip+hw_tbm],0
  inc dword ptr [rip+hw_secn]
  LEAVE_
 PROC hw_all
  call ex_dark
+ lea rax,[rip+hw_tabw]
+ mov [rip+ex_tbw],rax
+ mov dword ptr [rip+hw_lv],0
+ mov dword ptr [rip+hw_tb],0
  EB eb_doc
  call eb_reset
  mov dword ptr [rip+hw_secn],0
@@ -532,7 +704,13 @@ PROC hw_all
 5: W4 2
  dec esi
  jnz 5b
- W4 1
+ mov rax,[rip+eb_kf+8]
+ sub rax,[rip+eb_kf]
+ xor edx,edx
+ mov ecx,12
+ div rcx
+ inc eax
+ W4 eax
  mov rax,[rip+eb_kc+8]
  sub rax,[rip+eb_kc]
  shr rax,4
@@ -588,6 +766,44 @@ PROC hw_all
  jnz 8b
  REC 0x14,1,40
  WZ 40
+ mov rbx,[rip+eb_kf]
+91: cmp rbx,[rip+eb_kf+8]
+ jae 95f
+ mov esi,40
+ mov edi,[rbx+4]
+ cmp edi,-1
+ je 92f
+ mov esi,53
+92: REC 0x14,1,esi
+ W2 0
+ mov esi,[rbx+8]           # RRGGBB -> BBGGRR
+ bswap esi
+ shr esi,8
+ .irp m,1,4,2,8
+ xor eax,eax
+ test dword ptr [rbx],\m
+ setnz al
+ W1 eax
+ W1 1
+ W4 esi
+ .endr
+ W2 0
+ W4 0
+ cmp edi,-1
+ jne 93f
+ W4 0
+ W4 0
+ jmp 94f
+93: W4 1
+ bswap edi
+ shr edi,8
+ W4 edi
+ W4 0
+ W4 0xFFFFFFFF
+ WZ 5
+94: add rbx,12
+ jmp 91b
+95:
  mov rbx,[rip+eb_kc]
 10: REC 0x15,1,74
  mov edi,[rbx+8]
@@ -601,7 +817,11 @@ PROC hw_all
  W2 eax
  dec esi
  jnz 11b
- .irp v,100,0,100,0
+ mov esi,7
+111: W1 "dword ptr [rbx+12]" # how wide the letters are, percent
+ dec esi
+ jnz 111b
+ .irp v,0,100,0
  W4 \v*0x01010101
  W2 \v*0x0101
  W1 \v
@@ -648,12 +868,19 @@ PROC hw_all
  xor eax,eax                # 0 both sides, 1 left
  cmp dword ptr [rbx+16],0
  sete al
- shl eax,2                 # (lines break between words)
+ cmp dword ptr [rbx+24],1
+ jl 18f
+ mov eax,3                 # 3 in the middle, 2 at the right end
+ je 18f
+ mov eax,2
+18: shl eax,2               # (lines break between words)
  W4 eax
  mov eax,[rbx]
  imul eax,eax,10
  W4 eax
- W4 0
+ mov eax,[rbx+28]
+ imul eax,eax,10
+ W4 eax
  mov eax,[rbx+4]
  imul eax,eax,10
  W4 eax

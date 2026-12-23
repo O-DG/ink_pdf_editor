@@ -23,6 +23,7 @@
 .set XR_ROW,40
 .set XR_CY,44
 .set XR_KEY,48
+.set XR_CELL,56            # its cell of a table: number + 1, or 0
 .set XRSZ,64
 .set XF_B,1
 .set XF_I,2
@@ -32,6 +33,7 @@
 .set XF_UP,32              # reads upwards / downwards
 .set XF_SKIP,64            # the same text printed twice for bold
 .set XF_DOWN,128
+.set XF_TAB,256            # not text: a table (its number in XR_COL)
 .set XP_W,0
 .set XP_H,4
 .set XP_R0,8
@@ -41,6 +43,8 @@
 .set XP_IM0,24             # the pictures made of it
 .set XP_IMN,28
 .set XP_TR,32              # sets the text mode itself: its text cannot be switched off
+.set XP_TB0,36             # its tables (table.s)
+.set XP_TBN,40
 .set RW_I0,0
 .set RW_I1,4
 .set RW_L,8
@@ -50,6 +54,7 @@
 .set RW_G,24               # part of the page: 0, or before / left / right / behind two columns
 .set RW_FL,28              # XF_GAP, XF_UP, XF_B
 .set EB_RES,0x40000000
+.set TC_PAD,40             # from the edge of a cell to its text
 .macro X s
  STR rcx,"\s"
  call xs
@@ -106,6 +111,13 @@ eb_kc: .quad 0,0,0         # hwp: kinds of character, of paragraph, of tab stops
 eb_kp: .quad 0,0,0
 eb_kt: .quad 0,0,0
 eb_di: .quad 0,0,0
+eb_x2: .quad 0,0,0         # the runs again, with their cells
+eb_tb: .quad 0,0,0         # tables, their cells, the edges of columns and rows (table.s)
+eb_tc: .quad 0,0,0
+eb_tv: .quad 0,0,0
+eb_sv: .quad 0,0,0         # layouts put aside (ex_push)
+eb_kf: .quad 0,0,0         # hwp: kinds of border; xlsx: kinds of cell
+eb_mg: .quad 0,0,0         # xlsx: cells that are one
 eb_last:
 enc_fmt: .quad 0           # format png_enc writes, 0 = PNG
 ex_fh: .quad 0
@@ -126,6 +138,19 @@ ex_id: .long 0
 ex_hid: .long 0
 tr_seen: .long 0
 ex_sec: .long 0
+ex_textin: .long 0         # the text could not be hidden: the drawings show it
+ex_only: .long 0           # 0: ex_layout takes what is in no table, else what is in this cell
+ .p2align 3
+ex_tbw: .quad 0            # what writes a table (ecx = its number)
+fl_xp: .quad 0             # ex_flow: the page, its paragraphs' left end, the cell
+fl_ml: .long 0
+fl_cell: .long 0
+fl_l: .long 0
+fl_r: .long 0
+fl_nb: .long 0             # no distance before the next paragraph
+fl_n: .long 0              # paragraphs so far
+pa_al: .long 0             # 1 in the middle, 2 at the right end
+pa_sc: .long 100           # letters so much narrower that the line fits its cell, percent
 .bss
  .p2align 4
 ex_ord: .skip 65536*8
@@ -345,6 +370,8 @@ PROC xt
  jmp 1b
 2: cmp eax,32
  jae 21f
+ cmp eax,10                # (lines in a cell of a sheet)
+ je 21f
  mov eax,32
 21: stosb
  jmp 1b
@@ -1264,16 +1291,18 @@ PROC ex_second
  shl r12,6
  add r12,[rip+eb_xp]
  cmp dword ptr [r12+XP_RN],0
- je 9f
- cmp dword ptr [rip+ex_kind],1
- jne 1f
- cmp dword ptr [r12+XP_TR],0
- je 2f
-1: cmp dword ptr [r12+XP_BXN],0
- je 9f
+ jne 2f
+1: call ex_pxfree           # (nothing to look for: only the runs)
+ inv tb_page,r12
+ LEAVE_
 2: inv ex_draw,rbx,150
  test eax,eax
- jz 9f
+ jz 1b
+ inv tb_page,r12
+ cmp dword ptr [rip+ex_kind],2
+ je 8f
+ cmp dword ptr [rip+ex_textin],0
+ jne 8f
  mov eax,[rip+mk_pw]
  mov [rip+ex_pw8],rax
  mov eax,[rip+mk_ph]
@@ -1313,7 +1342,7 @@ PROC ex_second
  sub eax,[r12+XP_IM0]
  mov [r12+XP_IMN],eax
 8: call ex_pxfree
-9: LEAVE_
+LEAVE_
 
 # ---- lines ----------------------------------------------------------------------------------
 PROC ex_sort               # ex_ord by XR_KEY (Shell's way)
@@ -1487,25 +1516,31 @@ PROC ex_layout
  mov r12,rcx
  mov r13d,edx
  mov ecx,[r12+XP_RN]
- mov [rip+ex_on],ecx
+ mov dword ptr [rip+ex_on],0
  mov dword ptr [rip+ex_rn],0
  test ecx,ecx
  jz 99f
+ mov r10d,[rip+ex_only]
  mov eax,[r12+XP_R0]
  shl rax,6
  add rax,[rip+eb_xr]
  lea rdx,[rip+ex_ord]
-1: mov [rdx],rax           # from the top down first
+1: cmp [rax+XR_CELL],r10d   # from the top down first
+ jne 11f
+ mov [rdx],rax
+ inc dword ptr [rip+ex_on]
+ add rdx,8
  movsxd r8,dword ptr [rax+XR_CY]
  shl r8,32
  movsxd r9,dword ptr [rax+XR_L]
  lea r8,[r8+r9+0x1000000]
  mov [rax+XR_KEY],r8
  and dword ptr [rax+XR_FL],~(XF_SP|XF_GAP|XF_SKIP)
- add rax,XRSZ
- add rdx,8
+11: add rax,XRSZ
  dec ecx
  jnz 1b
+ cmp dword ptr [rip+ex_on],0
+ je 99f
  call ex_sort
  xor ebx,ebx               # which stand in one row
  xor esi,esi               # row
@@ -1514,7 +1549,7 @@ PROC ex_layout
  mov r15d,1
 2: mov rdx,[rdi+rbx*8]
  mov eax,[rdx+XR_CY]
- test dword ptr [rdx+XR_FL],XF_UP|XF_DOWN
+ test dword ptr [rdx+XR_FL],XF_UP|XF_DOWN|XF_TAB
  jnz 3f
  cmp r14d,0x80000000
  je 3f
@@ -1530,7 +1565,7 @@ PROC ex_layout
 3: inc esi
  mov r14d,eax
  mov r15d,[rdx+XR_SZ]
- test dword ptr [rdx+XR_FL],XF_UP|XF_DOWN
+ test dword ptr [rdx+XR_FL],XF_UP|XF_DOWN|XF_TAB
  jz 4f
  mov r14d,0x80000000
 4: mov [rdx+XR_ROW],esi
@@ -1602,7 +1637,7 @@ PROC ex_layout
  mov eax,[rdx+XR_SZ]
  mov [rsi+RW_SZ],eax
  mov eax,[rdx+XR_FL]
- and eax,XF_B|XF_UP|XF_DOWN
+ and eax,XF_B|XF_UP|XF_DOWN|XF_TAB
  mov [rsi+RW_FL],eax
  mov r15,rdx               # the one before
 8: inc ebx
@@ -1672,6 +1707,8 @@ PROC ex_layout
  mov ecx,100000
  div ecx
  mov [rsi+RW_G],eax
+ test dword ptr [rsi+RW_FL],XF_TAB
+ jnz 92f
  lea rcx,[rip+ex_gl]
  mov edx,[rsi+RW_L]
  cmp edx,[rcx+rax*4]
@@ -1743,7 +1780,7 @@ PROC ex_join
  mov ecx,[rdi+RW_FL]
  mov edx,eax
  or edx,ecx
- test edx,XF_GAP|XF_UP|XF_DOWN
+ test edx,XF_GAP|XF_UP|XF_DOWN|XF_TAB
  jnz 8f
  xor eax,ecx
  test eax,XF_B
@@ -1848,7 +1885,17 @@ ex_dark:
  mov rdx,[rdx+8]
 1: cmp rcx,rdx
  jae 3f
- mov eax,[rcx+XR_COL]
+ test dword ptr [rcx+XR_FL],XF_TAB
+ jnz 2f
+ mov eax,[rcx+XR_CELL]     # (cells of tables have their ground)
+ test eax,eax
+ jz 11f
+ dec eax
+ shl rax,6
+ add rax,[rip+eb_tc]
+ cmp dword ptr [rax+TC_FILL],-1
+ jne 2f
+11: mov eax,[rcx+XR_COL]
  movzx r8d,al              # brightness: 1 red, 2 green, 1 blue
  shr eax,8
  movzx r9d,al
@@ -1870,16 +1917,158 @@ PROC ex_flow
  mov eax,[rip+ex_mt]
  mov [rip+ex_y],eax
  mov dword ptr [rip+ex_new],1
+ mov [rip+fl_xp],r12
+ mov dword ptr [rip+fl_cell],0
+ mov eax,[rip+ex_ml]
+ mov [rip+fl_ml],eax
  inv ex_layout,r12,1
+ mov rcx,r15
+ call ex_paras
+ cmp dword ptr [rip+ex_new],0 # nothing to read on it: a paragraph for its pictures
+ je 99f
+ mov ecx,240
+ call ex_empty
+ call r15
+ mov dword ptr [rip+ex_new],0
+99: LEAVE_
+ex_empty:                  # ecx = height: pa_* describe an empty paragraph
+ xor eax,eax
+ mov dword ptr [rip+pa_a],1
+ mov [rip+pa_z],eax
+ mov [rip+pa_l],eax
+ mov [rip+pa_first],eax
+ mov [rip+pa_r],eax
+ mov [rip+pa_before],eax
+ mov [rip+pa_both],eax
+ mov [rip+pa_tn],eax
+ mov [rip+pa_al],eax
+ mov dword ptr [rip+pa_sc],100
+ mov [rip+pa_line],ecx
+ ret
+# ex_cell_flow: ecx = cell, rdx = what writes a paragraph: the text in it
+PROC ex_cell_flow
+ mov ebx,ecx
+ mov r15,rdx
+ mov r12d,ecx
+ shl r12,6
+ add r12,[rip+eb_tc]
+ call ex_push
+ inc ebx
+ mov [rip+ex_only],ebx
+ inv ex_layout,[rip+fl_xp],0
+ mov dword ptr [rip+ex_only],0
+ mov eax,[r12+TC_L]
+ add eax,TC_PAD
+ mov [rip+fl_l],eax
+ mov [rip+fl_ml],eax
+ mov ecx,[r12+TC_R]
+ sub ecx,TC_PAD
+ mov [rip+fl_r],ecx
+ mov [rip+ex_gr],ecx       # a line is full when it ends at the cell's edge
+ mov dword ptr [rip+fl_cell],1
+ mov eax,[r12+TC_T]
+ mov [rip+ex_y],eax
+ mov eax,[r12+TC_VA]
+ mov [rip+fl_nb],eax
+ mov dword ptr [rip+fl_n],0
+ mov rcx,r15
+ call ex_paras
+ cmp dword ptr [rip+fl_n],0
+ jne 8f
+ mov ecx,[r12+TC_B]
+ sub ecx,[r12+TC_T]
+ mov eax,240
+ cmp ecx,eax
+ cmovg ecx,eax
+ mov eax,20
+ cmp ecx,eax
+ cmovl ecx,eax
+ call ex_empty
+ inc dword ptr [rip+fl_n]
+ call r15
+8: mov ebx,[rip+fl_n]
+ call ex_pop
+ mov [rip+fl_n],ebx
+ LEAVE_
+# ex_push, ex_pop: the layout at work is put aside for another one
+PROC ex_push
+ EB eb_sv
+ mov ebx,[rip+ex_on]
+ shl ebx,3
+ inv xmem,+ex_ord,rbx
+ mov ebx,[rip+ex_rn]
+ shl ebx,5
+ inv xmem,+ex_rows,rbx
+ .irp v,ex_on,ex_rn,ex_y,fl_ml,fl_cell,fl_l,fl_r,fl_nb,fl_n
+ mov ecx,[rip+\v]
+ call xw4
+ .endr
+ inv xmem,+ex_gl,32
+ EB eb_doc
+ LEAVE_
+PROC ex_pop
+ EB eb_sv
+ mov rbx,[rip+eb_sv+8]
+ sub rbx,32
+ movups xmm0,[rbx]
+ movups [rip+ex_gl],xmm0
+ movups xmm0,[rbx+16]
+ movups [rip+ex_gr],xmm0
+ .irp v,fl_n,fl_nb,fl_r,fl_l,fl_cell,fl_ml,ex_y,ex_rn,ex_on
+ sub rbx,4
+ mov eax,[rbx]
+ mov [rip+\v],eax
+ .endr
+ mov ecx,[rip+ex_rn]
+ shl ecx,5
+ sub rbx,rcx
+ mov rsi,rbx
+ lea rdi,[rip+ex_rows]
+ rep movsb
+ mov ecx,[rip+ex_on]
+ shl ecx,3
+ sub rbx,rcx
+ mov rsi,rbx
+ lea rdi,[rip+ex_ord]
+ rep movsb
+ mov [rip+eb_sv+8],rbx
+ EB eb_doc
+ LEAVE_
+# ex_paras: rcx = what writes a paragraph: the rows of the layout
+PROC ex_paras
+ mov r15,rcx
+ mov r12,[rip+fl_xp]
  xor ebx,ebx
 1: cmp ebx,[rip+ex_rn]
- jae 80f
+ jae 99f
  mov [rip+pa_a],ebx
  mov eax,ebx
  shl eax,5
  lea rsi,[rip+ex_rows]
  add rsi,rax               # the first line
  mov rdi,rsi               # the last so far
+ test dword ptr [rsi+RW_FL],XF_TAB
+ jz 11f
+ inc ebx
+ mov eax,[rsi+RW_I0]
+ lea rcx,[rip+ex_ord]
+ mov rax,[rcx+rax*8]
+ mov ecx,[rax+XR_COL]
+ mov edi,ecx
+ mov eax,[rsi+RW_CY]       # from the paragraph before to it
+ sub eax,[rip+ex_y]
+ mov edx,20
+ cmp eax,edx
+ cmovl eax,edx
+ mov edx,eax
+ call [rip+ex_tbw]
+ mov dword ptr [rip+ex_new],0
+ shl rdi,6
+ add rdi,[rip+eb_tb]
+ mov eax,[rdi+TB_B]
+ mov [rip+ex_y],eax
+ jmp 1b
+11:
  mov r13d,-1
  xor r14d,r14d
 2: lea eax,[rbx+1]
@@ -1945,7 +2134,7 @@ PROC ex_flow
  lea rcx,[rip+ex_gl]
  sub eax,[rcx+rdx*4]
  jmp 34f
-33: sub eax,[rip+ex_ml]
+33: sub eax,[rip+fl_ml]
 34: xor ecx,ecx
  test eax,eax
  cmovs eax,ecx
@@ -1972,30 +2161,116 @@ PROC ex_flow
  cmp eax,19
  jae 6f
  mov edx,[rdx+XR_L]
- sub edx,[rip+ex_ml]
+ sub edx,[rip+fl_ml]
  cmp edx,0
  jle 5b
  mov [r9+rax*4],edx
  inc dword ptr [rip+pa_tn]
  jmp 5b
-6: call r15
+6: mov dword ptr [rip+pa_al],0
+ mov dword ptr [rip+pa_sc],100
+ inc dword ptr [rip+fl_n]
+ cmp dword ptr [rip+fl_cell],0
+ je 7f
+ cmp dword ptr [rip+fl_nb],0
+ je 61f
+ mov dword ptr [rip+fl_nb],0
+ mov dword ptr [rip+pa_before],0
+61: call ex_align
+7: call r15
  mov dword ptr [rip+ex_new],0
  jmp 1b
-80: cmp dword ptr [rip+ex_new],0 # nothing to read on it: a paragraph for its pictures
- je 99f
+99: LEAVE_
+# ex_align: how the lines pa_a to pa_z stand in their cell, and whether they are too long for it
+PROC ex_align
+ mov esi,0x7FFFFFFF        # their ends
+ mov edi,0x80000000
+ xor r12d,r12d
+ lea r8,[rip+ex_rows]
+ mov ecx,[rip+pa_a]
+1: mov eax,ecx
+ shl rax,5
+ cmp esi,[r8+rax+RW_L]
+ cmovg esi,[r8+rax+RW_L]
+ cmp edi,[r8+rax+RW_R]
+ cmovl edi,[r8+rax+RW_R]
+ or r12d,[r8+rax+RW_FL]
+ inc ecx
+ cmp ecx,[rip+pa_z]
+ jbe 1b
+ sub esi,[rip+fl_l]        # what is free on both sides
+ mov eax,[rip+fl_r]
+ sub eax,edi
+ mov edi,eax
  xor eax,eax
- mov dword ptr [rip+pa_a],1
- mov [rip+pa_z],eax
+ test esi,esi
+ cmovs esi,eax
+ test edi,edi
+ cmovs edi,eax
+ test r12d,XF_GAP
+ jnz 3f
+ cmp esi,100               # it begins at the edge
+ jle 3f
+ mov eax,esi
+ sub eax,edi
+ cdq
+ xor eax,edx
+ sub eax,edx
+ lea eax,[rax+rax*4]
+ lea ecx,[rsi+rdi]
+ cmp eax,ecx
+ jg 2f
+ mov dword ptr [rip+pa_al],1
+ xor edi,edi
+ jmp 25f
+2: cmp edi,esi
+ jge 3f
+ mov dword ptr [rip+pa_al],2
+ mov [rip+pa_r],edi
+25: xor eax,eax
  mov [rip+pa_l],eax
  mov [rip+pa_first],eax
- mov [rip+pa_r],eax
- mov [rip+pa_before],eax
  mov [rip+pa_both],eax
- mov [rip+pa_tn],eax
- mov dword ptr [rip+pa_line],240
- call r15
- mov dword ptr [rip+ex_new],0
-99: LEAVE_
+3: mov eax,[rip+pa_a]       # one line that would not fit in the font it gets
+ cmp eax,[rip+pa_z]
+ jne 9f
+ shl rax,5
+ lea r12,[rip+ex_rows]
+ add r12,rax
+ xor r13d,r13d
+ mov ebx,[r12+RW_I0]
+4: cmp ebx,[r12+RW_I1]
+ jae 5f
+ lea rax,[rip+ex_ord]
+ mov rcx,[rax+rbx*8]
+ inc ebx
+ mov edx,[rcx+XR_FL]
+ test edx,XF_GAP
+ jnz 9f
+ test edx,XF_SKIP
+ jnz 4b
+ shr edx,3
+ and edx,1
+ call pp_width
+ add r13d,eax
+ jmp 4b
+5: mov eax,[rip+fl_r]
+ sub eax,[rip+fl_l]
+ sub eax,[rip+pa_l]
+ sub eax,[rip+pa_r]
+ sub eax,20
+ cmp eax,r13d
+ jge 9f
+ test r13d,r13d
+ jz 9f
+ imul eax,eax,100
+ cdq
+ idiv r13d
+ mov ecx,50
+ cmp eax,ecx
+ cmovl eax,ecx
+ mov [rip+pa_sc],eax
+9: LEAVE_
 # ex_text: the text of the paragraph: rcx = called for a tab, rdx = called with rcx = XR,
 #  edx = 1 when a blank comes before it
 PROC ex_text
@@ -2286,24 +2561,21 @@ PROC ex_document
  add rax,[rip+eb_xp]
  mov ecx,[rax+XP_BXN]
  or r14d,ecx
- cmp dword ptr [rip+ex_kind],1
- jne 4f
  or r14d,[rax+XP_RN]
 4: inc ebx
  cmp dword ptr [rip+ex_err],0
  jne 60f
  cmp ebx,r12d
  jb 3b
- cmp dword ptr [rip+ex_kind],2
- je 6f
+ mov dword ptr [rip+ex_textin],0
  test r14d,r14d
  jz 6f
  call ex_hideon
- test eax,eax
- jz 6f
+ xor eax,1
+ mov [rip+ex_textin],eax
  xor ebx,ebx
 5: lea edx,[rbx+1]
- STR rcx,"%u / %u쪽의 그림을 담는 중"
+ STR rcx,"%u / %u쪽의 표와 그림을 찾는 중"
  inv jb_step,rcx,rdx,r12
  test eax,eax
  jz 60f
@@ -2311,6 +2583,13 @@ PROC ex_document
  inc ebx
  cmp ebx,r12d
  jb 5b
+ movups xmm0,[rip+eb_xr]    # the runs that know their cells take the place of the others
+ movups xmm1,[rip+eb_x2]
+ movups [rip+eb_xr],xmm1
+ movups [rip+eb_x2],xmm0
+ mov rax,[rip+eb_xr+16]
+ xchg rax,[rip+eb_x2+16]
+ mov [rip+eb_xr+16],rax
 6: call ex_hideoff
  STR rcx,"파일을 쓰는 중"
  inv jb_step,rcx,0,0

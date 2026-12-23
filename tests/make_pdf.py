@@ -71,11 +71,33 @@ def img():                # one picture, drawn 100 x 100 points at (100, 500)
     3:b'<</Type/Page/Parent 2 0 R/Contents 4 0 R>>',4:st(b'',c,''),5:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
     6:st(b'/Type/XObject/Subtype/Image/Width 2/Height 2/ColorSpace/DeviceRGB/BitsPerComponent 8',bytes([255,0,0,0,255,0,0,0,255,255,255,0]),'')}
 
+def table():              # page 1: a table with joined cells and a filled heading, one with rules across only; page 2: a chart and a frame, no table
+    T=lambda x,y,s,z=11:b'BT /F1 %d Tf %d %d Td (%s) Tj ET\n'%(z,x,y,s);L=lambda *a:b'%d %d m %d %d l S\n'%a
+    c=T(72,740,b'Before the table')+b'0.1 0.3 0.5 rg 72 680 400 40 re f 0 g .5 w\n'
+    for y in(720,680,640,615,590): c+=L(72,y,472,y)
+    c+=L(172,700,372,700)
+    for x in(72,172,372,472): c+=L(x,590,x,720)
+    c+=L(272,590,272,700)+b'1 g '+T(100,695,b'Kind')+T(255,706,b'Year')+T(205,686,b'First')+T(300,686,b'Second')+T(400,695,b'Note')+b'0 g '
+    c+=T(78,655,b'Sales')+T(230,655,b'1,200')+T(330,655,b'1,350')+T(378,663,b'two lines of')+T(378,648,b'words here')
+    c+=T(78,624,b'Costs')+T(240,624,b'800')+T(333,624,b'-90.5')+T(78,598,b'Total')+T(240,598,b'400')+T(330,598,b'1,440')
+    c+=T(72,560,b'Between the tables')
+    for y in(540,520,460): c+=L(72,y,372,y)
+    for i,r in enumerate(((b'Item',b'Unit',b'Value'),(b'Length',b'mm',b'12.5'),(b'Weight',b'kg',b'3.2'),(b'Heat',b'deg',b'25'))):
+        for x,s in zip((76,200,320),r): c+=T(x,526-i*20,s)
+    c+=T(72,430,b'After the tables')
+    d=b'30 30 552 732 re S\n'+T(72,740,b'Not a table')+L(100,500,100,700)+L(100,500,500,500)
+    for i in range(6): d+=L(100,530+i*30,500,530+i*30)+T(75,526+i*30,b'%d'%(i*20),9)
+    d+=b'.2 .4 .8 rg\n'+b''.join(b'%d 500 40 %d re f\n'%(130+i*75,h) for i,h in enumerate((50,90,120,70,140)))+b'0 g '+b''.join(T(135+i*75,485,b'M%d'%(i+1),9) for i in range(5))
+    d+=b'72 380 440 60 re S '+T(82,415,b'Words in a box')+T(82,395,b'and a second line')
+    return {1:b'<</Type/Catalog/Pages 2 0 R>>',2:b'<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 612 792]/Resources<</Font<</F1 7 0 R>>>>>>',
+    3:b'<</Type/Page/Parent 2 0 R/Contents 5 0 R>>',4:b'<</Type/Page/Parent 2 0 R/Contents 6 0 R>>',5:st(b'',c,''),6:st(b'',d,''),7:b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'}
+
 def make(folder):
     p=lambda n: os.path.join(folder, n)
     build(o, p('a.pdf'))
     build(pii(), p('pii.pdf'))
     build(img(), p('img.pdf'))
+    build(table(), p('table.pdf'))
     build(o, p('ax.pdf'), xs=True)
     build(tree, p('tree.pdf'))
     build(many(40), p('many.pdf'), xs=True)

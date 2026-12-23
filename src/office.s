@@ -111,7 +111,11 @@ PROC dx_run                # rcx = XR, edx = 1: a blank first
 3: test edi,XF_I
  jz 4f
  X "<w:i/>"
-4: XF "<w:color w:val='%06X'/><w:sz w:val='%u'/><w:szCs w:val='%u'/></w:rPr><w:t xml:space='preserve'>","dword ptr [rbx+XR_COL]",r12,r12
+4: XF "<w:color w:val='%06X'/>","dword ptr [rbx+XR_COL]"
+ cmp dword ptr [rip+pa_sc],100
+ je 45f
+ XF "<w:w w:val='%u'/>","dword ptr [rip+pa_sc]"
+45: XF "<w:sz w:val='%u'/><w:szCs w:val='%u'/></w:rPr><w:t xml:space='preserve'>",r12,r12
  mov [rip+ex_style],edi
  mov eax,[rbx+XR_COL]
  mov [rip+ex_stcol],eax
@@ -126,6 +130,7 @@ PROC dx_run                # rcx = XR, edx = 1: a blank first
 of_xp: .quad 0             # XP of the page being written
 .text
 PROC dx_para
+ mov dword ptr [rip+dx_last],0
  X "<w:p><w:pPr>"
  cmp dword ptr [rip+ex_new],0
  je 1f
@@ -147,7 +152,7 @@ PROC dx_para
  mov esi,[rip+pa_first]
  test esi,esi
  js 4f
- XF "<w:ind w:left='%d' w:firstLine='%d'/>","dword ptr [rip+pa_l]",rsi
+ XF "<w:ind w:left='%d' w:right='%d' w:firstLine='%d'/>","dword ptr [rip+pa_l]","dword ptr [rip+pa_r]",rsi
  jmp 5f
 4: neg esi
  cmp esi,[rip+pa_l]        # (not over the edge)
@@ -156,7 +161,13 @@ PROC dx_para
 5: cmp dword ptr [rip+pa_both],0
  je 6f
  X "<w:jc w:val='both'/>"
-6: X "</w:pPr>"
+6: cmp dword ptr [rip+pa_al],1
+ jl 62f
+ je 61f
+ X "<w:jc w:val='right'/>"
+ jmp 62f
+61: X "<w:jc w:val='center'/>"
+62: X "</w:pPr>"
  cmp dword ptr [rip+ex_new],0
  je 8f
  mov dword ptr [rip+ex_sec],0
@@ -210,8 +221,131 @@ PROC dx_sect               # rcx = XP: size and margins of the pages so far
 1: XF "<w:pgSz w:w='%d' w:h='%d'%s/>",r12,r13,rsi
  XF "<w:pgMar w:top='%d' w:right='%d' w:bottom='%d' w:left='%d' w:header='0' w:footer='0' w:gutter='0'/></w:sectPr>","dword ptr [rip+ex_mt]","dword ptr [rip+ex_mr]","dword ptr [rip+ex_mb]","dword ptr [rip+ex_ml]"
  LEAVE_
+# dx_table: ecx = table, edx = how far under the paragraph before it
+PROC dx_table,32
+ LOC _r,0
+ LOC _c,4
+ LOC _ed,8
+ mov ebx,ecx
+ shl rbx,6
+ add rbx,[rip+eb_tb]
+ mov ecx,edx               # two tables must not touch; and it carries the page's pictures
+ mov eax,31000
+ cmp ecx,eax
+ cmovg ecx,eax
+ call ex_empty
+ call dx_para
+ mov dword ptr [rip+ex_new],0
+ mov eax,[rbx+TB_L]
+ sub eax,[rip+ex_ml]
+ add eax,TC_PAD
+ mov esi,eax
+ mov eax,[rbx+TB_R]
+ sub eax,[rbx+TB_L]
+ mov edi,eax
+ XF "<w:tbl><w:tblPr><w:tblW w:w='%d' w:type='dxa'/><w:tblInd w:w='%d' w:type='dxa'/><w:tblLayout w:type='fixed'/><w:tblCellMar><w:top w:w='0' w:type='dxa'/><w:left w:w='%u' w:type='dxa'/><w:bottom w:w='0' w:type='dxa'/><w:right w:w='%u' w:type='dxa'/></w:tblCellMar></w:tblPr><w:tblGrid>",rdi,rsi,TC_PAD,TC_PAD
+ mov eax,[rbx+TB_X]
+ shl rax,2
+ add rax,[rip+eb_tv]
+ mov rsi,rax
+ xor edi,edi
+1: mov eax,[rsi+rdi*4+4]
+ sub eax,[rsi+rdi*4]
+ mov r12d,eax
+ XF "<w:gridCol w:w='%d'/>",r12
+ inc edi
+ cmp edi,[rbx+TB_NX]
+ jb 1b
+ X "</w:tblGrid>"
+ mov dword ptr [rbp+_r],0
+2: mov eax,[rbx+TB_Y]
+ add eax,[rbp+_r]
+ shl rax,2
+ add rax,[rip+eb_tv]
+ mov ecx,[rax+4]
+ sub ecx,[rax]
+ mov r12d,ecx
+ XF "<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val='%d' w:hRule='atLeast'/></w:trPr>",r12
+ mov dword ptr [rbp+_c],0
+3: mov rcx,rbx
+ mov edx,[rbp+_r]
+ mov r8d,[rbp+_c]
+ call tb_square
+ mov rsi,rax
+ mov eax,[rsi+TC_R]
+ sub eax,[rsi+TC_L]
+ mov r12d,eax
+ XF "<w:tc><w:tcPr><w:tcW w:w='%d' w:type='dxa'/>",r12
+ cmp dword ptr [rsi+TC_CS],1
+ je 31f
+ XF "<w:gridSpan w:val='%u'/>","dword ptr [rsi+TC_CS]"
+31: cmp dword ptr [rsi+TC_RS],1
+ je 33f
+ mov eax,[rbp+_r]
+ cmp eax,[rsi+TC_ROW]
+ jne 32f
+ X "<w:vMerge w:val='restart'/>"
+ jmp 33f
+32: X "<w:vMerge/>"
+33: X "<w:tcBorders>"
+ mov edi,1
+34: lea r14,[rip+of_dxe]
+ lea eax,[rdi-1]           # top, left, bottom, right: bits 2, 1, 8, 4
+ lea r14,[r14+rax*8]
+ lea rax,[rip+of_dxb]
+ movzx eax,byte ptr [rax+rdi-1]
+ test [rsi+TC_BD],eax
+ jz 35f
+ XF "<w:%s w:val='single' w:sz='4' w:space='0' w:color='%06X'/>",r14,"dword ptr [rbx+TB_COL]"
+ jmp 36f
+35: XF "<w:%s w:val='nil'/>",r14
+36: inc edi
+ cmp edi,4
+ jbe 34b
+ X "</w:tcBorders>"
+ cmp dword ptr [rsi+TC_FILL],-1
+ je 37f
+ XF "<w:shd w:val='clear' w:color='auto' w:fill='%06X'/>","dword ptr [rsi+TC_FILL]"
+37: lea r14,[rip+of_dxv]
+ mov eax,[rsi+TC_VA]
+ lea r14,[r14+rax*8]
+ XF "<w:vAlign w:val='%s'/></w:tcPr>",r14
+ mov eax,[rbp+_r]
+ cmp eax,[rsi+TC_ROW]
+ jne 38f
+ mov rcx,rsi
+ sub rcx,[rip+eb_tc]
+ shr rcx,6
+ lea rdx,[rip+dx_para]
+ call ex_cell_flow
+ jmp 39f
+38: X "<w:p><w:pPr><w:spacing w:before='0' w:after='0' w:line='20' w:lineRule='exact'/></w:pPr></w:p>"
+39: X "</w:tc>"
+ mov eax,[rsi+TC_CS]
+ add eax,[rbp+_c]
+ mov [rbp+_c],eax
+ cmp eax,[rbx+TB_NX]
+ jb 3b
+ X "</w:tr>"
+ mov eax,[rbp+_r]
+ inc eax
+ mov [rbp+_r],eax
+ cmp eax,[rbx+TB_NY]
+ jb 2b
+ X "</w:tbl>"
+ mov dword ptr [rip+dx_last],1
+ LEAVE_
+.section .rdata,"dr"
+of_dxe: .ascii "top\0\0\0\0\0left\0\0\0\0bottom\0\0right\0\0\0"
+of_dxb: .byte 2,1,8,4
+of_dxv: .ascii "top\0\0\0\0\0center\0\0bottom\0\0"
+.data
+dx_last: .long 0           # a table was the last thing written
+.text
 PROC dx_all
  call ex_dark
+ lea rax,[rip+dx_table]
+ mov [rip+ex_tbw],rax
  EB eb_doc
  call eb_reset
  XMLH
@@ -240,7 +374,10 @@ PROC dx_all
  inc ebx
  cmp ebx,[rip+npages]
  jb 1b
- mov rcx,[rip+of_xp]
+ cmp dword ptr [rip+dx_last],0 # the text must not end with a table
+ je 4f
+ X "<w:p><w:pPr><w:spacing w:before='0' w:after='0' w:line='20' w:lineRule='exact'/></w:pPr></w:p>"
+4: mov rcx,[rip+of_xp]
  call dx_sect
  X "</w:body></w:document>"
  PART "word/document.xml"
@@ -471,6 +608,226 @@ PROC pp_box,48
  jb 5b
  X "</a:p></p:txBody></p:sp>"
  LEAVE_
+# pp_run: a run in a cell: rcx = XR, edx = 1: a blank first
+PROC pp_run,32
+ LOC _f1,0
+ LOC _f2,8
+ mov rbx,rcx
+ mov r12d,edx
+ mov eax,[rbx+XR_SZ]
+ call pp_emu
+ imul eax,[rip+pa_sc]
+ cdq
+ mov ecx,12700
+ idiv ecx
+ mov ecx,100
+ cmp eax,ecx
+ cmovl eax,ecx
+ mov ecx,400000
+ cmp eax,ecx
+ cmovg eax,ecx
+ mov esi,eax
+ XF "<a:r><a:rPr lang='ko-KR' sz='%u'",rsi
+ mov edi,[rbx+XR_FL]
+ test edi,XF_B
+ jz 1f
+ X " b='1'"
+1: test edi,XF_I
+ jz 2f
+ X " i='1'"
+2: lea rdx,[rip+of_sans]
+ mov r8,rdx
+ test edi,XF_SERIF
+ jz 3f
+ lea rdx,[rip+of_times]
+ lea r8,[rip+of_serif]
+3: mov [rbp+_f1],rdx
+ mov [rbp+_f2],r8
+ XF "><a:solidFill><a:srgbClr val='%06X'/></a:solidFill><a:latin typeface='%s'/><a:ea typeface='%s'/></a:rPr><a:t>","dword ptr [rbx+XR_COL]",[rbp+_f1],[rbp+_f2]
+ test r12d,r12d
+ jz 4f
+ X " "
+4: inv xt,[rbx+XR_TXT],"dword ptr [rbx+XR_LEN]"
+ X "</a:t></a:r>"
+ LEAVE_
+PROC pp_tab
+ X "<a:r><a:rPr lang='ko-KR'/><a:t>&#9;</a:t></a:r>"
+ LEAVE_
+PROC pp_para               # a paragraph of a cell
+ mov eax,[rip+pa_l]
+ call pp_emu
+ mov ebx,eax
+ mov eax,[rip+pa_first]
+ call pp_emu
+ mov esi,eax
+ lea rdi,[rip+of_ppa]
+ mov eax,[rip+pa_al]
+ lea rdi,[rdi+rax*4]
+ lea ecx,[rbx+rsi]         # (not over the edge)
+ test ecx,ecx
+ jns 1f
+ mov esi,ebx
+ neg esi
+1: XF "<a:p><a:pPr marL='%d' indent='%d' algn='%s'>",rbx,rsi,rdi
+ mov eax,[rip+pa_line]
+ call .Lpp_pts
+ mov ebx,eax
+ mov eax,[rip+pa_before]
+ call .Lpp_pts
+ mov esi,eax
+ XF "<a:lnSpc><a:spcPts val='%u'/></a:lnSpc><a:spcBef><a:spcPts val='%u'/></a:spcBef></a:pPr>",rbx,rsi
+ mov eax,[rip+pa_a]
+ cmp eax,[rip+pa_z]
+ ja 2f
+ inv ex_text,+pp_tab,+pp_run
+ jmp 3f
+2: mov ecx,ebx              # an empty one is as high as its letters would be
+ mov eax,100
+ cmp ecx,eax
+ cmovl ecx,eax
+ mov ebx,ecx
+ XF "<a:endParaRPr lang='ko-KR' sz='%u'/>",rbx
+3: X "</a:p>"
+ LEAVE_
+.Lpp_pts:                  # eax = twips -> hundredths of a point on the slide
+ call pp_emu
+ cdq
+ mov ecx,127
+ idiv ecx
+ mov ecx,158400
+ cmp eax,ecx
+ cmovg eax,ecx
+ ret
+.section .rdata,"dr"
+of_ppa: .ascii "l\0\0\0ctr\0r\0\0\0"
+of_ppv: .ascii "t\0\0\0ctr\0b\0\0\0"
+of_ppl: .ascii "lnL\0lnR\0lnT\0lnB\0"
+of_ppb: .byte 1,4,2,8
+.text
+PROC pp_table,32           # ecx = table
+ LOC _r,0
+ LOC _c,4
+ mov ebx,ecx
+ shl rbx,6
+ add rbx,[rip+eb_tb]
+ inc dword ptr [rip+ex_id]
+ XF "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id='%u' name='Table %u'/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp='1'/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>","dword ptr [rip+ex_id]","dword ptr [rip+ex_id]"
+ mov eax,[rbx+TB_L]
+ call pp_emu
+ add eax,[rip+ex_ox]
+ mov esi,eax
+ mov eax,[rbx+TB_T]
+ call pp_emu
+ add eax,[rip+ex_oy]
+ mov edi,eax
+ mov eax,[rbx+TB_R]
+ sub eax,[rbx+TB_L]
+ call pp_emu
+ mov r12d,eax
+ mov eax,[rbx+TB_B]
+ sub eax,[rbx+TB_T]
+ call pp_emu
+ mov r13d,eax
+ XF "<p:xfrm><a:off x='%d' y='%d'/><a:ext cx='%d' cy='%d'/></p:xfrm><a:graphic><a:graphicData uri='http://schemas.openxmlformats.org/drawingml/2006/table'><a:tbl><a:tblPr/><a:tblGrid>",rsi,rdi,r12,r13
+ mov eax,[rbx+TB_X]
+ shl rax,2
+ add rax,[rip+eb_tv]
+ mov rsi,rax
+ xor edi,edi
+1: mov eax,[rsi+rdi*4+4]
+ sub eax,[rsi+rdi*4]
+ call pp_emu
+ mov r12d,eax
+ XF "<a:gridCol w='%d'/>",r12
+ inc edi
+ cmp edi,[rbx+TB_NX]
+ jb 1b
+ X "</a:tblGrid>"
+ mov dword ptr [rbp+_r],0
+2: mov ecx,[rbx+TB_Y]
+ add ecx,[rbp+_r]
+ shl rcx,2
+ add rcx,[rip+eb_tv]
+ mov eax,[rcx+4]
+ sub eax,[rcx]
+ call pp_emu
+ mov r12d,eax
+ XF "<a:tr h='%d'>",r12
+ mov dword ptr [rbp+_c],0
+3: mov rcx,rbx
+ mov edx,[rbp+_r]
+ mov r8d,[rbp+_c]
+ call tb_square
+ mov rsi,rax
+ X "<a:tc"
+ cmp dword ptr [rsi+TC_CS],1
+ je 32f
+ mov eax,[rbp+_c]
+ cmp eax,[rsi+TC_COL]
+ jne 31f
+ XF " gridSpan='%u'","dword ptr [rsi+TC_CS]"
+ jmp 32f
+31: X " hMerge='1'"
+32: cmp dword ptr [rsi+TC_RS],1
+ je 34f
+ mov eax,[rbp+_r]
+ cmp eax,[rsi+TC_ROW]
+ jne 33f
+ XF " rowSpan='%u'","dword ptr [rsi+TC_RS]"
+ jmp 34f
+33: X " vMerge='1'"
+34: X "><a:txBody><a:bodyPr/><a:lstStyle/>"
+ mov eax,[rbp+_r]
+ cmp eax,[rsi+TC_ROW]
+ jne 35f
+ mov eax,[rbp+_c]
+ cmp eax,[rsi+TC_COL]
+ jne 35f
+ mov rcx,rsi
+ sub rcx,[rip+eb_tc]
+ shr rcx,6
+ lea rdx,[rip+pp_para]
+ call ex_cell_flow
+ jmp 36f
+35: X "<a:p><a:endParaRPr lang='ko-KR' sz='100'/></a:p>"
+36: mov eax,TC_PAD
+ call pp_emu
+ mov r12d,eax
+ lea r13,[rip+of_ppv]
+ mov eax,[rsi+TC_VA]
+ lea r13,[r13+rax*4]
+ XF "</a:txBody><a:tcPr marL='%d' marR='%d' marT='0' marB='0' anchor='%s'>",r12,r12,r13
+ xor edi,edi
+4: lea r13,[rip+of_ppl]
+ lea r13,[r13+rdi*4]
+ lea rax,[rip+of_ppb]
+ movzx eax,byte ptr [rax+rdi]
+ test [rsi+TC_BD],eax
+ jz 41f
+ XF "<a:%s w='6350'><a:solidFill><a:srgbClr val='%06X'/></a:solidFill></a:%s>",r13,"dword ptr [rbx+TB_COL]",r13
+ jmp 42f
+41: XF "<a:%s w='0'><a:noFill/></a:%s>",r13,r13
+42: inc edi
+ cmp edi,4
+ jb 4b
+ cmp dword ptr [rsi+TC_FILL],-1
+ je 43f
+ XF "<a:solidFill><a:srgbClr val='%06X'/></a:solidFill></a:tcPr></a:tc>","dword ptr [rsi+TC_FILL]"
+ jmp 44f
+43: X "<a:noFill/></a:tcPr></a:tc>"
+44: mov eax,[rbp+_c]
+ inc eax
+ mov [rbp+_c],eax
+ cmp eax,[rbx+TB_NX]
+ jb 3b
+ X "</a:tr>"
+ mov eax,[rbp+_r]
+ inc eax
+ mov [rbp+_r],eax
+ cmp eax,[rbx+TB_NY]
+ jb 2b
+ X "</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+ LEAVE_
 PROC pp_slide              # ecx = page
  mov r15d,ecx
  mov r12d,ecx
@@ -538,6 +895,13 @@ PROC pp_slide              # ecx = page
  add rsi,rax
  inc ebx
  mov edi,[rsi+RW_I0]
+ test dword ptr [rsi+RW_FL],XF_TAB
+ jz 4f
+ mov [rip+fl_xp],r12
+ lea rax,[rip+ex_ord]
+ mov rax,[rax+rdi*8]
+ inv pp_table,"dword ptr [rax+XR_COL]"
+ jmp 3b
 4: mov r13d,edi
 5: inc edi
  cmp edi,[rsi+RW_I1]
@@ -692,7 +1056,6 @@ PROC pp_all
 # xl_cols: the pieces -> columns: narrow pieces make them first, a piece that lies over several
 #  (a title) makes none
 PROC xl_cols
- mov dword ptr [rip+ex_cn],0
  lea r15,[rip+xl_wid]
 1: mov r14d,[r15]
  mov rsi,[rip+eb_a]
@@ -749,6 +1112,8 @@ PROC xl_cols
 6: mov [rsi+20],r8d
  cmp edx,1
  jne 7f
+ cmp r8d,[rip+xl_seed]    # (columns of a table stay as they are)
+ jb 7f
  mov eax,[rsi]
  cmp eax,[rdi+r8*4]
  jge 61f
@@ -900,6 +1265,337 @@ PROC xl_num
 9: LEAVE_
 8: xor eax,eax
  LEAVE_
+.data
+xl_seed: .long 0           # columns the tables of the page make
+xl_al: .long 0             # of the cell being read: how it stands, bold, colour
+xl_bold: .long 0
+xl_col: .long 0
+xl_mgn: .long 0
+.bss
+ .p2align 2
+xl_e: .skip 260*4
+.text
+# xl_seeds: rcx = XP: the columns of its widest table are the first columns of the sheet; the other
+#  tables use them from the first one on, so that nothing has to be put together for them
+PROC xl_seeds
+ mov r12,rcx
+ mov ebx,[r12+XP_TB0]
+ shl rbx,6
+ add rbx,[rip+eb_tb]
+ mov r14d,[r12+XP_TBN]
+ lea rdi,[rip+xl_e]
+ xor eax,eax
+ mov ecx,130
+ rep stosq
+ mov [rip+xl_seed],eax
+1: dec r14d
+ js 9f
+ mov esi,[rbx+TB_X]
+ shl rsi,2
+ add rsi,[rip+eb_tv]
+ mov r15d,[rbx+TB_NX]
+ xor r13d,r13d
+ cmp r15d,[rip+xl_seed]
+ jbe 2f
+ mov [rip+xl_seed],r15d
+ mov r13d,1
+2: lea rdi,[rip+xl_e]
+ lea r8,[rip+ex_cl]
+ lea r9,[rip+ex_cr]
+ xor ecx,ecx
+3: mov eax,[rsi+rcx*4]
+ mov edx,[rsi+rcx*4+4]
+ test r13d,r13d
+ jz 4f
+ mov [r8+rcx*4],eax
+ mov [r9+rcx*4],edx
+4: sub edx,eax              # as wide as the widest of them
+ cmp edx,[rdi+rcx*4]
+ jle 5f
+ mov [rdi+rcx*4],edx
+5: inc ecx
+ cmp ecx,r15d
+ jb 3b
+ add rbx,64
+ jmp 1b
+9: mov eax,[rip+xl_seed]
+ mov [rip+ex_cn],eax
+ LEAVE_
+xl_name:                   # eax = column, rdx = where to: "AB"
+ push rdi
+ mov rdi,rdx
+ xor edx,edx
+ mov ecx,26
+ div ecx
+ test eax,eax
+ jz 1f
+ add eax,'A'-1
+ stosb
+1: lea eax,[rdx+'A']
+ stosb
+ mov byte ptr [rdi],0
+ pop rdi
+ ret
+PROC xl_tab
+ mov eax,32
+ call xl_put
+ LEAVE_
+PROC xl_crun               # rcx = XR, edx = 1: a blank first
+ mov rbx,rcx
+ cmp dword ptr [rip+xl_n],0
+ jne 1f
+ mov eax,[rbx+XR_COL]
+ mov [rip+xl_col],eax
+ mov eax,[rbx+XR_FL]
+ and eax,XF_B
+ mov [rip+xl_bold],eax
+1: test edx,edx
+ jz 2f
+ mov eax,32
+ call xl_put
+2: xor esi,esi
+ mov rdi,[rbx+XR_TXT]
+3: cmp esi,[rbx+XR_LEN]
+ jae 4f
+ movzx eax,word ptr [rdi+rsi*2]
+ inc esi
+ mov ecx,32
+ cmp eax,ecx
+ cmovb eax,ecx
+ call xl_put
+ jmp 3b
+4: LEAVE_
+PROC xl_para
+ mov eax,[rip+pa_a]
+ cmp eax,[rip+pa_z]
+ ja 9f
+ cmp dword ptr [rip+xl_n],0
+ je 1f
+ mov eax,10
+ call xl_put
+ jmp 2f
+1: mov eax,[rip+pa_al]
+ mov [rip+xl_al],eax
+2: inv ex_text,+xl_tab,+xl_crun
+9: LEAVE_
+PROC xl_table,48           # ecx = table: its rows
+ LOC _r,0
+ LOC _num,8
+ LOC _nm,16
+ LOC _nm2,24
+ mov ebx,ecx
+ shl rbx,6
+ add rbx,[rip+eb_tb]
+ mov dword ptr [rbp+_r],0
+1: inc dword ptr [rip+xl_row]
+ mov ecx,[rbx+TB_Y]
+ add ecx,[rbp+_r]
+ shl rcx,2
+ add rcx,[rip+eb_tv]
+ mov eax,[rcx+4]
+ sub eax,[rcx]
+ mov ecx,8180              # (a row can be 409 points high)
+ cmp eax,ecx
+ cmovg eax,ecx
+ cdq
+ mov ecx,20
+ idiv ecx
+ imul edx,edx,5
+ mov edi,edx
+ mov esi,eax
+ XF "<row r='%u' ht='%u.%02u' customHeight='1'>","dword ptr [rip+xl_row]",rsi,rdi
+ mov r12d,[rip+ex_ck]      # column of the sheet, of the table
+ xor r13d,r13d
+2: cmp r13d,[rbx+TB_NX]
+ jae 9f
+ mov r8d,r13d
+mov rcx,rbx
+ mov edx,[rbp+_r]
+ call tb_square
+ mov rsi,rax
+ mov dword ptr [rip+xl_n],0
+ mov dword ptr [rip+xl_al],0
+ mov dword ptr [rip+xl_bold],0
+ mov dword ptr [rip+xl_col],0
+ mov dword ptr [rbp+_num],0
+ mov eax,[rbp+_r]
+ cmp eax,[rsi+TC_ROW]
+ jne 5f
+ cmp r13d,[rsi+TC_COL]
+ jne 5f
+ mov rcx,rsi               # it starts here: its text
+ sub rcx,[rip+eb_tc]
+ shr rcx,6
+ lea rdx,[rip+xl_para]
+ call ex_cell_flow
+ mov edi,[rsi+TC_CS]       # as far as it goes
+ lea edi,[r12+rdi-1]
+mov eax,[rsi+TC_RS]
+ dec eax
+ mov ecx,edi
+ sub ecx,r12d
+ or ecx,eax
+ jz 42f
+ add eax,[rip+xl_row]
+ mov r14d,eax
+ mov eax,r12d
+ lea rdx,[rbp+_nm]
+ call xl_name
+ mov eax,edi
+ lea rdx,[rbp+_nm2]
+ call xl_name
+ EB eb_mg
+ lea r15,[rbp+_nm]
+ lea rdi,[rbp+_nm2]
+ XF "<mergeCell ref='%s%u:%s%u'/>",r15,"dword ptr [rip+xl_row]",rdi,r14
+ EB eb_doc
+ inc dword ptr [rip+xl_mgn]
+42: call xl_num
+ mov [rbp+_num],eax
+5: lea rdi,[rip+hw_key]     # how it looks
+ mov eax,[rip+xl_bold]
+ mov ecx,[rbp+_num]
+ shl ecx,4
+ or eax,ecx
+ mov ecx,[rip+xl_al]
+ shl ecx,8
+ or eax,ecx
+ mov ecx,[rsi+TC_VA]
+ shl ecx,12
+ or eax,ecx
+ mov [rdi],eax
+ mov eax,[rip+xl_col]
+ mov [rdi+4],eax
+ mov eax,[rsi+TC_BD]
+ mov [rdi+8],eax
+ mov eax,[rsi+TC_FILL]
+ mov [rdi+12],eax
+ mov eax,[rbx+TB_COL]
+ mov [rdi+16],eax
+ mov dword ptr [rdi+20],0
+ inv hw_id,+eb_kf,24
+ lea r14d,[rax+6]
+ mov eax,r12d
+ lea rdx,[rbp+_nm]
+ call xl_name
+ lea r15,[rbp+_nm]
+ cmp dword ptr [rip+xl_n],0
+ jne 6f
+ XF "<c r='%s%u' s='%u'/>",r15,"dword ptr [rip+xl_row]",r14
+ jmp 8f
+6: cmp dword ptr [rbp+_num],0
+ je 7f
+ XF "<c r='%s%u' s='%u'><v>%s</v></c>",r15,"dword ptr [rip+xl_row]",r14,+ex_num
+ jmp 8f
+7: XF "<c r='%s%u' s='%u' t='inlineStr'><is><t xml:space='preserve'>",r15,"dword ptr [rip+xl_row]",r14
+ inv xt,+ex_cell,"dword ptr [rip+xl_n]"
+ X "</t></is></c>"
+8: inc r12d
+ inc r13d
+ jmp 2b
+9: X "</row>"
+ mov eax,[rbp+_r]
+ inc eax
+ mov [rbp+_r],eax
+ cmp eax,[rbx+TB_NY]
+ jb 1b
+ LEAVE_
+# xl_styles: a font, a ground, a border for each kind of cell
+PROC xl_styles
+ mov rax,[rip+eb_kf+8]
+ sub rax,[rip+eb_kf]
+ xor edx,edx
+ mov ecx,24
+ div rcx
+ mov r12d,eax
+ lea esi,[r12+2]
+ XMLH
+ XF "<styleSheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'><numFmts count='1'><numFmt numFmtId='164' formatCode='#,##0.0#######'/></numFmts><fonts count='%u'>",rsi
+ X "<font><sz val='10'/><name val='맑은 고딕'/></font><font><b/><sz val='10'/><name val='맑은 고딕'/></font>"
+ mov rbx,[rip+eb_kf]
+ mov r13d,r12d
+1: dec r13d
+ js 2f
+ X "<font>"
+ test dword ptr [rbx],XF_B
+ jz 11f
+ X "<b/>"
+11: XF "<sz val='10'/><color rgb='FF%06X'/><name val='맑은 고딕'/></font>","dword ptr [rbx+4]"
+ add rbx,24
+ jmp 1b
+2: XF "</fonts><fills count='%u'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill>",rsi
+ mov rbx,[rip+eb_kf]
+ mov r13d,r12d
+3: dec r13d
+ js 4f
+ cmp dword ptr [rbx+12],-1
+ je 31f
+ XF "<fill><patternFill patternType='solid'><fgColor rgb='FF%06X'/><bgColor indexed='64'/></patternFill></fill>","dword ptr [rbx+12]"
+ jmp 32f
+31: X "<fill><patternFill patternType='none'/></fill>"
+32: add rbx,24
+ jmp 3b
+4: lea esi,[r12+1]
+ XF "</fills><borders count='%u'><border><left/><right/><top/><bottom/><diagonal/></border>",rsi
+ mov rbx,[rip+eb_kf]
+ mov r13d,r12d
+5: dec r13d
+ js 6f
+ X "<border>"
+ xor edi,edi
+51: lea r14,[rip+xl_side]
+ lea r14,[r14+rdi*8]
+ lea rax,[rip+of_ppb]      # left, right, top, bottom
+ movzx eax,byte ptr [rax+rdi]
+ test [rbx+8],eax
+ jz 52f
+ XF "<%s style='thin'><color rgb='FF%06X'/></%s>",r14,"dword ptr [rbx+16]",r14
+ jmp 53f
+52: XF "<%s/>",r14
+53: inc edi
+ cmp edi,4
+ jb 51b
+ X "<diagonal/></border>"
+ add rbx,24
+ jmp 5b
+6: lea esi,[r12+6]
+ XF "</borders><cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs><cellXfs count='%u'>",rsi
+ .irp f,0,3,164
+ X "<xf numFmtId='\f' fontId='0' fillId='0' borderId='0' xfId='0' applyNumberFormat='1'/><xf numFmtId='\f' fontId='1' fillId='0' borderId='0' xfId='0' applyNumberFormat='1' applyFont='1'/>"
+ .endr
+ mov rbx,[rip+eb_kf]
+ xor r13d,r13d
+7: cmp r13d,r12d
+ jae 8f
+ mov eax,[rbx]             # number format, by 0 text, 1 plain, 2 with commas, 3 with a point
+ shr eax,4
+ and eax,3
+ lea rcx,[rip+xl_fmt]
+ movzx esi,byte ptr [rcx+rax]
+ lea edi,[r13+2]
+ lea r14d,[r13+1]
+ XF "<xf numFmtId='%u' fontId='%u' fillId='%u' borderId='%u' xfId='0' applyNumberFormat='1' applyFont='1' applyFill='1' applyBorder='1' applyAlignment='1'>",rsi,rdi,rdi,r14
+ mov eax,[rbx]
+ shr eax,8
+ and eax,3
+ lea r14,[rip+xl_ha]
+ lea r14,[r14+rax*8]
+ mov eax,[rbx]
+ shr eax,12
+ and eax,3
+ lea rdi,[rip+of_dxv]
+ lea rdi,[rdi+rax*8]
+ XF "<alignment horizontal='%s' vertical='%s' wrapText='1'/></xf>",r14,rdi
+ add rbx,24
+ inc r13d
+ jmp 7b
+8: X "</cellXfs><cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>"
+ LEAVE_
+.section .rdata,"dr"
+xl_side: .ascii "left\0\0\0\0right\0\0\0top\0\0\0\0\0bottom\0\0"
+xl_ha: .ascii "general\0center\0\0right\0\0\0"
+xl_fmt: .byte 0,0,3,164
+.text
 PROC xl_sheet,16           # ecx = page
  LOC _bold,0
  mov r15d,ecx
@@ -917,6 +1613,10 @@ PROC xl_sheet,16           # ecx = page
  lea rsi,[rip+ex_rows]
  add rsi,rax
  mov edi,[rsi+RW_I0]
+ test dword ptr [rsi+RW_FL],XF_TAB
+ jz 2f
+ inc ebx
+ jmp 1b
 2: mov ecx,32
  call eb_room
  mov r14,rax
@@ -947,7 +1647,13 @@ PROC xl_sheet,16           # ecx = page
  jb 2b
  inc ebx
  jmp 1b
-4: call xl_cols
+4: inv xl_seeds,r12
+ EB eb_mg
+ call eb_reset
+ mov dword ptr [rip+xl_mgn],0
+ mov dword ptr [rip+xl_row],0
+ mov [rip+fl_xp],r12
+ call xl_cols
  EB eb_doc
  XMLH
  X "<worksheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main' xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'>"
@@ -965,7 +1671,11 @@ PROC xl_sheet,16           # ecx = page
  mov eax,[rdx+rcx*4]
  lea rdx,[rip+ex_cl]
  sub eax,[rdx+rcx*4]
- cdq
+ cmp ecx,[rip+xl_seed]
+ jae 53f
+ lea rdx,[rip+xl_e]
+ mov eax,[rdx+rcx*4]
+53: cdq
  mov ecx,100               # a digit is about that wide
  idiv ecx
  add eax,2
@@ -982,8 +1692,19 @@ PROC xl_sheet,16           # ecx = page
  xor r13d,r13d             # row
 10: cmp r13d,[rip+ex_rn]
  jae 30f
- lea eax,[r13+1]
- mov [rip+xl_row],eax
+ mov eax,r13d
+ shl rax,5
+ lea rcx,[rip+ex_rows]
+ add rcx,rax
+ test dword ptr [rcx+RW_FL],XF_TAB
+ jz 101f
+ mov eax,[rcx+RW_I0]
+ lea rcx,[rip+ex_ord]
+ mov rax,[rcx+rax*8]
+ inv xl_table,"dword ptr [rax+XR_COL]"
+ inc r13d
+ jmp 10b
+101: inc dword ptr [rip+xl_row]
  XF "<row r='%u'>","dword ptr [rip+xl_row]"
  xor ebx,ebx               # column
 11: cmp ebx,[rip+ex_cn]
@@ -1060,6 +1781,15 @@ PROC xl_sheet,16           # ecx = page
  inc r13d
  jmp 10b
 30: X "</sheetData>"
+ cmp dword ptr [rip+xl_mgn],0
+ je 31f
+ XF "<mergeCells count='%u'>","dword ptr [rip+xl_mgn]"
+ mov rcx,[rip+eb_mg]
+ mov rdx,[rip+eb_mg+8]
+ sub rdx,rcx
+ call xmem
+ X "</mergeCells>"
+31:
  inc r15d
  cmp dword ptr [r12+XP_IMN],0
  je 40f
@@ -1105,6 +1835,7 @@ PROC xl_sheet,16           # ecx = page
  inv zp_part,+ex_ps2
 99: LEAVE_
 PROC xl_all
+ call ex_dark
  EB eb_doc
  call eb_reset
  xor ebx,ebx
@@ -1142,13 +1873,7 @@ PROC xl_all
  call of_relw
  call of_rele
  PART "xl/_rels/workbook.xml.rels"
- XMLH                      # styles: general, 1,234 and 1,234.5, each plain and bold
- X "<styleSheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'><numFmts count='1'><numFmt numFmtId='164' formatCode='#,##0.0#######'/></numFmts><fonts count='2'><font><sz val='10'/><name val='맑은 고딕'/></font><font><b/><sz val='10'/><name val='맑은 고딕'/></font></fonts>"
- X "<fills count='2'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill></fills><borders count='1'><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs><cellXfs count='6'>"
- .irp f,0,3,164
- X "<xf numFmtId='\f' fontId='0' fillId='0' borderId='0' xfId='0' applyNumberFormat='1'/><xf numFmtId='\f' fontId='1' fillId='0' borderId='0' xfId='0' applyNumberFormat='1' applyFont='1'/>"
- .endr
- X "</cellXfs><cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>"
+ call xl_styles
  PART "xl/styles.xml"
  call of_begin
  OVW "xl/workbook.xml","spreadsheetml.sheet.main"

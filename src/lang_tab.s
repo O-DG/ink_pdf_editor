@@ -957,9 +957,9 @@ tr_tab:
 .Ltr135e:
 .Ltr136:
  .long 0,.Ltr136e-.Ltr136,.Ltr136n-.Ltr136
- .asciz "%u / %u쪽의 그림을 담는 중"
+ .asciz "%u / %u쪽의 표와 그림을 찾는 중"
 .Ltr136n:
- .asciz "Taking the pictures of page %u of %u"
+ .asciz "Looking for tables and pictures: page %u of %u"
  .p2align 2
 .Ltr136e:
 .Ltr137:

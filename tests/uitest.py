@@ -1171,6 +1171,40 @@ def test_export():
     try:
         a.post(0x111,112,0,.5);t=closebox(a);ok(any('쓰지 못했' in x for x in t) and peek(a,'ex_done')==0,'a place that cannot be written: says so');a.alive()
     finally: a.kill()
+def test_exporttab():
+    print('--- converting: tables');T=os.path.join(tmp,'tab.out');import xml.etree.ElementTree as E
+    a=with_env('INKPDF_EXPORTOUT',T,'table.pdf');tx=lambda e:''.join(t.text or '' for t in e.iter() if t.tag.endswith('}t'))
+    w1=[['Kind','Year',None,'Note'],[None,'First','Second',None],['Sales','1,200','1,350','two lines ofwords here'],['Costs','800','-90.5',''],['Total','400','1,440','']]
+    w2=[['Item','Unit','Value'],['Length','mm','12.5'],['Weight','kg','3.2'],['Heat','deg','25']]
+    try:
+        ok(convert(a,0,T),'to Word');W_='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}';b=E.fromstring(ooxml(T)['word/document.xml'])[0]
+        t=[e for e in b if e.tag==W_+'tbl'];ok(len(t)==2,'docx: two tables, none of the chart or the boxes (%d)'%len(t))
+        def grid(t):
+            r=[]
+            for tr in t.iter(W_+'tr'):
+                q=[]
+                for tc in tr.iter(W_+'tc'):
+                    s=tc.find('.//'+W_+'gridSpan');m=tc.find('.//'+W_+'vMerge');q.append(None if m is not None and m.get(W_+'val')!='restart' else tx(tc));q+=[None]*(int(s.get(W_+'val'))-1 if s is not None else 0)
+                r.append(q)
+            return r
+        ok(grid(t[0])==w1,'docx: each word in its cell, joined cells joined %s'%grid(t[0]));ok(grid(t[1])==w2,'docx: the one with lines across only')
+        ok([e.get(W_+'fill') for e in t[0].iter(W_+'shd')].count('194C7F')>=5,'docx: the ground of the heading')
+        k=[(e.tag==W_+'tbl') or tx(e) for e in b];k=[x for x in k if x];ok(k[:5]==['Before the table',True,'Between the tables',True,'After the tables'],'docx: the text around them stays outside, in order')
+        ok(convert(a,1,T),'to PowerPoint');d=ooxml(T);A='{http://schemas.openxmlformats.org/drawingml/2006/main}';s=[E.fromstring(d['ppt/slides/slide%d.xml'%i]) for i in(1,2)]
+        t=list(s[0].iter(A+'tbl'));ok(len(t)==2 and not list(s[1].iter(A+'tbl')),'pptx: two tables on the first slide only')
+        g=[[None if c.get('hMerge') or c.get('vMerge') else tx(c) for c in r.iter(A+'tc')] for r in t[0].iter(A+'tr')];ok(g==w1,'pptx: the cells %s'%g)
+        ok(convert(a,2,T),'to Excel');d=ooxml(T);X='{http://schemas.openxmlformats.org/spreadsheetml/2006/main}';s=E.fromstring(d['xl/worksheets/sheet1.xml'])
+        v={c.get('r'):(c.get('t'),tx(c) or c.findtext(X+'v')) for c in s.iter(X+'c')};n=next(int(k[1:]) for k,x in v.items() if x[1]=='Kind')
+        ok(sorted(m.get('ref') for m in s.iter(X+'mergeCell'))==sorted('%s%d:%s%d'%q for q in(('A',n,'A',n+1),('B',n,'C',n),('D',n,'D',n+1))),'xlsx: joined cells')
+        ok(v['B%d'%(n+2)]==(None,'1200') and v['C%d'%(n+3)]==(None,'-90.5') and v['A%d'%(n+4)][1]=='Total','xlsx: numbers are numbers')
+        st=E.fromstring(d['xl/styles.xml']);z=len(st.find(X+'cellXfs'));ok(all(int(c.get('s') or 0)<z for c in s.iter(X+'c')) and all(int(x.get(q+'Id'))<len(st.find(X+q+'s')) for x in st.find(X+'cellXfs') for q in('font','fill','border')),'xlsx: every look used is there')
+        ok(b'mergeCell' not in d['xl/worksheets/sheet2.xml'],'xlsx: nothing joined on the page without a table')
+        ok(convert(a,3,T),'to Hangul');d=cfb(T);R=hwprec(d['Section0']);t=[b for q,b in R if q==0x4D];ok([struct.unpack_from('<HH',b,4) for b in t]==[(5,4),(4,3)],'hwp: two tables')
+        c=[b for q,b in R if q==0x48];ok(len(c)==17+12 and [struct.unpack_from('<4H',b,8) for b in c[:4]]==[(0,0,1,2),(1,0,2,1),(3,0,1,2),(1,1,1,1)],'hwp: the cells, joined ones too (%d)'%len(c))
+        n=len([b for q,b in hwprec(d['DocInfo']) if q==0x14]);ok(all(1<=struct.unpack_from('<H',b,32)[0]<=n for b in c),'hwp: every border used is there')
+        i=[k for k,(q,b) in enumerate(R) if q==0x48]+[len(R)];ok(all(sum(q==0x42 for q,_ in R[x+1:y])>=struct.unpack_from('<H',R[x][1])[0]>0 for x,y in zip(i,i[1:])),'hwp: as many paragraphs in a cell as it says')
+        ok(not glob.glob(T+'~*'),'nothing left behind')
+    finally: a.kill()
 def test_exportimg():
     print('--- converting to images');T=os.path.join(tmp,'pic.jpg')
     a=with_env('INKPDF_EXPORTOUT',T,'a.pdf')
@@ -1580,7 +1614,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_export();test_exportimg();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_export();test_exporttab();test_exportimg();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)
