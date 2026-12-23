@@ -288,6 +288,7 @@ PROC upd_startup,16        # normal start: tidy up, check once a day if the user
  call is_installed
  test eax,eax
  jz 9f
+ call reg_fresh
  STR rdx,"opt_auto"
  inv reg_getd,+k_app,rdx,0
  test eax,eax

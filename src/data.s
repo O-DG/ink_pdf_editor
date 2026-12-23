@@ -596,6 +596,7 @@ pancur: .long -1
  VAR opt_desk,4
  VAR opt_menu,4
  VAR opt_auto,4
+ VAR su_quiet,4            # setup: ask and show nothing
  VAR tmppath,2080
  VAR dlgpath,2080
  VAR ringbuf,8192

@@ -4,6 +4,7 @@
 #  There is no separate installer: the same executable shows the setup dialog when
 #  its file name contains "setup" or it is started with /install, and copies itself.
 #  Everything is per user (HKCU, %LOCALAPPDATA%\Programs), no administrator needed.
+#  /install /quiet and /uninstall /quiet ask and show nothing: the exit code tells (0 = done).
 # ============================================================================
 .set HKCU,0x7FFFFFFE        # used as ~HKCU = 0xFFFFFFFF80000001
 .set O_ASSOC,101           # check boxes
@@ -19,7 +20,10 @@ reg_base:
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0DisplayIcon\0%s\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0Publisher\0O-DG\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0URLInfoAbout\0https://github.com/O-DG/ink_pdf_editor\0"
+ .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0URLUpdateInfo\0https://github.com/O-DG/ink_pdf_editor/releases\0"
+ .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0HelpLink\0https://github.com/O-DG/ink_pdf_editor#readme\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0UninstallString\0\"%s\" /uninstall\0"
+ .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0QuietUninstallString\0\"%s\" /uninstall /quiet\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0ModifyPath\0\"%s\" /install\0"
  .ascii "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InkPdf\0DisplayVersion\0"
  VERSION
@@ -175,6 +179,99 @@ PROC reg_table             # rcx = table: write all its values for [inst_exe]
  call asciz_next
  jmp 2b
 9: LEAVE_
+
+# reg_about: what Windows shows of the program under "installed apps", for [inst_exe]
+PROC reg_about,32
+ LOC _sz,0
+ LOC _now,16
+ inv reg_table,+reg_base
+ mov qword ptr [rbp+_sz],0
+ inv CreateFileW,+inst_exe,0,7,0,3,0x80,0
+ mov rbx,rax
+ cmp rax,-1
+ je 2f
+ inv GetFileSizeEx,rbx,_sz
+ inv CloseHandle,rbx
+2: mov rsi,[rbp+_sz]
+ add rsi,1023
+ shr rsi,10                # in KB
+ STR rdx,"EstimatedSize"
+ inv reg_setd,+k_uninst,rdx,rsi
+ STR rdx,"VersionMajor"
+ inv reg_setd,+k_uninst,rdx,VER_MAJOR
+ STR rdx,"VersionMinor"
+ inv reg_setd,+k_uninst,rdx,VER_MINOR
+ STR rdx,"NoRepair"
+ inv reg_setd,+k_uninst,rdx,1
+ inv GetLocalTime,_now
+ STR rcx,"%04d%02d%02d"
+ call u8w
+ mov rsi,rax
+ movzx r8d,word ptr [rbp+_now]
+ movzx r9d,word ptr [rbp+_now+2]
+ movzx r10d,word ptr [rbp+_now+6]
+ inv wsprintfW,+regbuf,rsi,r8,r9,r10
+ STR rdx,"InstallDate"
+ inv reg_set,+k_uninst,rdx,+regbuf
+ inv lstrcpynW,+regbuf,+inst_exe,1000
+ lea rcx,[rip+regbuf]
+ call base_name
+ mov word ptr [rax-2],0
+ STR rdx,"InstallLocation"
+ inv reg_set,+k_uninst,rdx,+regbuf
+ inv u8w,+curver           # last: all of it is there
+ mov r8,rax
+ STR rdx,"RegVersion"
+ inv reg_set,+k_app,rdx,r8
+ LEAVE_
+# reg_fresh: the first start after an update: the program that was replaced only wrote the version
+PROC reg_fresh
+ STR rdx,"RegVersion"
+ inv reg_get,+k_app,rdx,+regbuf
+ inv u8w,+curver
+ inv lstrcmpiW,+regbuf,rax
+ test eax,eax
+ jz 9f
+ call reg_about
+9: LEAVE_
+# inst_state: is it installed? -> eax = 0 no, 1 an older version, 2 this one, 3 a newer one;
+#  [regbuf] = that version
+PROC inst_state,32
+ LOC _v,0
+ cmp word ptr [rip+old_exe],0
+ je 8f
+ inv GetFileAttributesW,+old_exe
+ cmp eax,-1
+ je 8f
+ STR rdx,"DisplayVersion"
+ inv reg_get,+k_uninst,rdx,+regbuf
+ test eax,eax
+ jz 8f
+ lea rsi,[rip+regbuf]
+ xor ecx,ecx
+2: movzx eax,word ptr [rsi+rcx*2]
+ mov [rbp+rcx+_v],al
+ test eax,eax
+ jz 3f
+ inc ecx
+ cmp ecx,15
+ jb 2b
+ mov byte ptr [rbp+rcx+_v],0
+ mov word ptr [rsi+rcx*2],0
+3: lea rsi,[rbp+_v]
+ call getver
+ mov ebx,eax
+ lea rsi,[rip+curver]
+ call getver
+ cmp ebx,eax
+ mov eax,1
+ jb 9f
+ mov eax,2
+ je 9f
+ mov eax,3
+9: LEAVE_
+8: xor eax,eax
+ LEAVE_
 
 # ---- paths and shortcuts --------------------------------------------------------------
 PROC install_paths         # fills inst_dir, inst_exe: where it is installed, or the default
@@ -458,9 +555,7 @@ PROC do_install            # [opt_*] hold the choices -> eax = 1 on success
 85: call message
  xor eax,eax
  LEAVE_
-2: inv reg_table,+reg_base
- STR rdx,"EstimatedSize"
- inv reg_setd,+k_uninst,rdx,100
+2: call reg_about
  .irp o,assoc,desk,menu,auto
  STR rdx,"opt_\o"
  inv reg_setd,+k_app,rdx,"dword ptr [rip+opt_\o]"
@@ -541,7 +636,28 @@ PROC setup_proc            # dialog procedure
  CHKSET O_DESK,desk
  CHKSET O_MENU,menu
  CHKSET O_AUTO,auto
- mov eax,1
+ call inst_state           # there already: say what this will do
+ mov esi,eax
+ test eax,eax
+ jz 7f
+ cmp eax,2
+ je 6f
+ inv u8w,+curver
+ mov r12,rax
+ STR rcx,"설치된 버전 %s → 새 버전 %s"
+ cmp esi,1
+ je 3f
+ STR rcx,"설치된 버전 %s → 이전 버전 %s"
+3: call u8w
+ inv wsprintfW,+titlebuf,rax,+regbuf,r12
+ inv SetDlgItemTextW,rbx,205,+titlebuf
+ cmp esi,1
+ jne 7f
+ DTEXT 1,"업데이트"
+ jmp 7f
+6: DTEXT 205,"이미 설치되어 있습니다. 바꿀 항목을 고르세요."
+ DTEXT 1,"적용"
+7: mov eax,1
  LEAVE_
 5: cmp edi,2
  je 8f
@@ -568,6 +684,17 @@ PROC setup_proc            # dialog procedure
  LEAVE_
 PROC run_setup
  call install_paths
+ cmp dword ptr [rip+su_quiet],0
+ je 1f
+ .irp o,assoc,desk,menu,auto # as chosen before; everything at first
+ STR rdx,"opt_\o"
+ inv reg_getd,+k_app,rdx,1
+ mov [rip+opt_\o],eax
+ .endr
+ call do_install
+ xor eax,1
+ inv ExitProcess,rax
+1:
  call InitCommonControls
  inv DialogBoxIndirectParamW,[rip+hinst],+dlg_setup,0,+setup_proc,0
  mov qword ptr [rip+hwnd],0
@@ -592,23 +719,32 @@ PROC run_setup
 9: LEAVE_
 PROC run_uninstall
  call install_paths
+ cmp dword ptr [rip+su_quiet],0
+ je 2f
+ cmp word ptr [rip+old_exe],0 # not installed
+ je 7f
 2: STR rcx,"InkPdfViewer"
  call u8w
  inv FindWindowW,rax,0
  test rax,rax
  jz 3f
+ cmp dword ptr [rip+su_quiet],0
+ jne 7f
  STR rcx,"실행 중인 INK PDF 창을 모두 닫은 다음 다시 시도를 누르세요."
  mov esi,0x10035            # retry / cancel
  call ask
  cmp eax,4
  je 2b
  LEAVE_
-3: STR rcx,"INK PDF를 제거할까요?\n\nPDF 문서는 지워지지 않습니다."
+7: inv ExitProcess,1
+3: cmp dword ptr [rip+su_quiet],0
+ jne 4f
+ STR rcx,"INK PDF를 제거할까요?\n\nPDF 문서는 지워지지 않습니다."
  mov esi,0x10024
  call ask
  cmp eax,6
  jne 9f
- inv assoc,0
+4: inv assoc,0
  inv shortcut,0x10,0
  inv shortcut,2,0
  inv reg_kill,+k_uninst
@@ -618,13 +754,16 @@ PROC run_uninstall
  mov esi,0x10040
  call ask
 9: LEAVE_
-PROC ask                   # rcx = UTF-8 text, esi = MessageBox flags -> eax
+PROC ask                   # rcx = UTF-8 text, esi = MessageBox flags -> eax (0 when quiet)
+ xor eax,eax
+ cmp dword ptr [rip+su_quiet],0
+ jne 9f
  call u8w
  mov rbx,rax
  inv u8w,+appname
  mov r8,rax
  inv MessageBoxW,[rip+hwnd],rbx,r8,rsi
- LEAVE_
+9: LEAVE_
 # setup_main: rcx = argv, edx = argc. eax = 1 when the process did setup work only
 PROC setup_main
  mov rbx,rcx
@@ -632,7 +771,14 @@ PROC setup_main
  inv GetModuleFileNameW,0,+self_path,1000
  cmp edi,2
  jb 4f
- STR rcx,"/uninstall"
+ je 1f
+ STR rcx,"/quiet"           # behind /install or /uninstall
+ call u8w
+ inv lstrcmpiW,[rbx+16],rax
+ test eax,eax
+ jnz 1f
+ mov dword ptr [rip+su_quiet],1
+1: STR rcx,"/uninstall"
  call u8w
  mov rdx,rax
  inv lstrcmpiW,[rbx+8],rdx
@@ -669,5 +815,6 @@ PROC setup_main
 65: add rax,2
  cmp word ptr [rax-2],0
  jne 5b
-9: xor eax,eax
+9: mov dword ptr [rip+su_quiet],0 # the viewer shows its messages
+ xor eax,eax
  LEAVE_

@@ -235,12 +235,14 @@ redraw:
  add rsp,40
  ret
 PROC message               # rcx = UTF-8 text
+ cmp dword ptr [rip+su_quiet],0
+ jne 9f
  call u8w
  mov rbx,rax
  STR rcx,"INK PDF"
  call u8w
  inv MessageBoxW,[rip+hwnd],rbx,rax,0x30
- LEAVE_
+9: LEAVE_
 PROC set_title,16
  cmp dword ptr [rip+npages],0
  jne 2f
