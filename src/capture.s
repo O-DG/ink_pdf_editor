@@ -59,6 +59,8 @@ hk_list:
  .asciz "확대 / 축소"
  .asciz "0  ·  1  ·  2"
  .asciz "창에 맞춤 · 100% · 너비 맞춤"
+ .asciz "3 · 4 · 5 · 6"
+ .asciz "한 쪽씩 · 연속 · 두 쪽씩 · 연속"
  .asciz "PgUp / PgDn"
  .asciz "이전 쪽 / 다음 쪽"
  .asciz "Home / End"
@@ -71,6 +73,8 @@ hk_list:
  .asciz "전체보기"
  .asciz "F4"
  .asciz "페이지 패널"
+ .asciz "F5"
+ .asciz "프레젠테이션 (Shift: 지금 쪽부터)"
  .asciz "Space"
  .asciz "누른 채 끌어 화면 옮기기"
  .asciz ""
@@ -114,7 +118,7 @@ hk_list:
  .asciz "F1"
  .asciz "단축키 보기"
  .byte 0xFF
-.set HK_COL,21             # rows in a column
+.set HK_COL,24             # rows in a column
 
 .data
  .p2align 3

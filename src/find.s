@@ -348,6 +348,7 @@ PROC fd_show
  cmp dword ptr [rip+fd_n],0
  je 9f
  mov ebx,[rip+fd_page]
+ mov [rip+pv_cur],ebx
  movsd xmm0,[rip+fd_rc+8]  # top and bottom in document pixels
  mulsd xmm0,[rip+scale]
  cvtsd2si r12d,xmm0

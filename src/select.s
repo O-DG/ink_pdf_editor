@@ -1732,6 +1732,13 @@ PROC ctx_menu,96
  MITEM 30,"축소\tCtrl+-"
  MITEM 32,"창에 맞춤\tCtrl+0"
  MITEM 33,"너비 맞춤\t2"
+ inv CreatePopupMenu
+ mov rsi,rax
+ inv pv_menu_fill,rsi
+ STR rcx,"쪽 보기(&O)"
+ call u8w
+ inv AppendMenuW,rbx,0x10,rsi,rax
+ MITEM 126,"지금 쪽부터 프레젠테이션(&W)\tShift+F5"
  MITEM 35,"전체보기\tG"
  MITEM 73,"찾기(&F)...\tCtrl+F"
  MITEM 89,"쪽 번호로 이동(&G)...\tCtrl+G"

@@ -145,6 +145,7 @@ PROC tab_restore
  mov [rip+npages],eax
  mov eax,[rbx+TB_PAGE]
  mov [rip+curpage],eax
+ mov [rip+pv_cur],eax
  mov dword ptr [rip+pancur],-1
  call set_view
  mov rax,[rbx+TB_ZOOM]

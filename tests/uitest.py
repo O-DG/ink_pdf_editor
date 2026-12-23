@@ -27,7 +27,7 @@ _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','PenColors','HiColors','RecentColors'):
+for _n in ('PanelOn','Recent','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','PenColors','HiColors','RecentColors'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -49,7 +49,7 @@ def _thumbs_back():
         except OSError: pass
 atexit.register(_thumbs_back)
 def _panel_shown():                # and the tools as they are at first
-    for n in ('PanelOn','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile'):
+    for n in ('PanelOn','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile'):
         try: winreg.DeleteValue(_pk,n)
         except OSError: pass
 from PIL import Image
@@ -285,7 +285,7 @@ def test_bar():
     a.drag([(380,H),(350,H),(320,H)],hold=0,dt=.01);time.sleep(.8);ok(peek(a,'tb_scroll')==over,'flick slides on and stops at the end')
     a.wheel(120*20,x=200,y=H);ok(peek(a,'tb_scroll')==0,'wheel over the bar slides it back')
     y=peek(a,'scrolly');a.wheel(-120,x=300,y=400);ok(peek(a,'scrolly')>y,'wheel below the bar still scrolls the page')
-    a.wheel(-120*20,x=200,y=H);z=peek(a,'zoom','<d');a.click(peek(a,'clientw')-int(98*sc),H,1)   # fit, left of the update and language buttons
+    a.wheel(-120*20,x=200,y=H);z=peek(a,'zoom','<d');a.click(peek(a,'clientw')-int(166*sc),H,1)   # fit, left of the page view, presentation, update and language buttons
     ok(peek(a,'zoom','<d')!=z,'a tap on the slid bar hits the button shown there')
     resize(a,int(1400*sc));ok(peek(a,'tb_compact')==0 and peek(a,'tb_scroll')==0,'wide again: full bar, no slide')
     a.kill()
@@ -317,6 +317,58 @@ def test_overview():
     c=cpu();time.sleep(2);d=cpu()-c
     ok(peek(a,'vis1')-peek(a,'vis0')>=32 and d<.3,'%d pages at once: drawn once, no endless re-rendering (%.2fs CPU in 2s)'%(peek(a,'vis1')-peek(a,'vis0')+1,d));a.kill()
 
+def test_pageview():
+    print('--- page view: one, two, a row at a time');a=App(P('many.pdf'));N=40
+    pg=lambda n:[at(a,peek(a,n,'<Q')+4*i,'<i') for i in range(N)];vis=lambda:(peek(a,'vis0'),peek(a,'vis1'),peek(a,'curpage'))
+    key=lambda k,t=.35:a.post(0x100,k,0,t)
+    try:
+        s=a.dpi/96;ok(peek(a,'pv_mode')==0,'at first: one page, all below each other')
+        key(0x35,.8);x,y=pg('pgx'),pg('pgy');ok(peek(a,'pv_mode')==3 and y[0]==y[1]<y[2]==y[3] and x[0]<x[1],'5: two pages side by side')
+        ok(vis()==(0,1,0),'only that pair shows %s'%(vis(),));w=at(a,peek(a,'pgw','<Q'),'<f')*peek(a,'scale','<d');h=at(a,peek(a,'pgh','<Q'),'<f')*peek(a,'scale','<d')
+        ok(2*w<=peek(a,'vieww') and h<=peek(a,'clienth')-peek(a,'barh') and h>.8*(peek(a,'clienth')-peek(a,'barh')),'as large as the window lets it be')
+        key(0x22);ok(vis()==(2,3,2),'PgDn: the next pair');a.wheel(-120);ok(vis()==(4,5,4),'a notch of the wheel: the next pair %s'%(vis(),));a.wheel(120);ok(vis()==(2,3,2),'and back')
+        key(0x21);key(0x21);ok(vis()==(0,1,0),'PgUp, not before the first');key(0x23);ok(vis()==(38,39,39),'End: the last page is the one in use %s'%(vis(),));key(0x22);ok(vis()[:2]==(38,39),'and nothing after it')
+        im=a.shot();cx=peek(a,'viewx')+peek(a,'vieww')//2;cy=(peek(a,'clienth')+peek(a,'barh'))//2;ok(all(im.getpixel((cx+d,cy-int(h*.4)))==(255,255,255) for d in(-60,60)),'both are drawn, on either side of the middle')
+        key(0x37,.6);x,y=pg('pgx'),pg('pgy');ok(peek(a,'pv_mode')==7 and y[0]<y[1]==y[2]<y[3] and x[0]==x[2]>x[1],'7: the first page alone, on the right')
+        key(0x24);ok(vis()==(0,0,0),'it stands alone');key(0x22);ok(vis()==(1,2,1),'then pairs')
+        key(0x37);key(0x36,.8);ok(peek(a,'pv_mode')==1 and vis()[1]>=vis()[0]+2 or peek(a,'vis1')>=1,'6: pairs, all below each other');key(0x24);y0=peek(a,'scrolly');a.wheel(-120);ok(0<peek(a,'scrolly')-y0<=round(100*s)+1,'the wheel moves the paper')
+        key(0x33,.8);ok(peek(a,'pv_mode')==2 and vis()[0]==vis()[1],'3: one page at a time');key(0x24);key(0x31);t0=peek(a,'scrolly');ok(peek(a,'zoom','<d')==1.0,'(at 100 %)')
+        for _ in range(3): key(0x6B,.3)
+        n=0
+        while vis()[2]==0 and n<60: a.wheel(-120);n+=1
+        t=peek(a,'scrolly');g=pg('pgy');ok(n>2 and vis()[2]==1 and t==g[1]-peek(a,'gap'),'larger than the window: down to its end, then the top of the next (%d notches)'%n)
+        a.wheel(120);b=vis()[2];ok(b==0 and peek(a,'scrolly')>g[0]+100,'back: the end of the one before')
+        a.cmd(35,1);ok(peek(a,'ov_on')==1 and peek(a,'vis1')>8,'the overview is as it was');key(27,.8);ok(vis()==(0,0,0),'and leaves to the page')
+        a.cmd(60);a.cmd(60);n0=peek(a,'npages');a.cmd(88,1);ok(peek(a,'npages') in(n0,n0-1),'deleting a page');closebox(a,1)
+        r=winreg.QueryValueEx(_pk,'PageView')[0];ok(r==2,'the choice is kept')
+    finally: a.kill()
+    a=App(P('a.pdf'),panel=False)
+    try:
+        ok(peek(a,'pv_mode')==2 and peek(a,'vis0')==peek(a,'vis1')==0,'and there at the next start')
+        def fits():
+            p=peek(a,'curpage');k=peek(a,'scale','<d');w,h=[at(a,peek(a,n,'<Q')+4*p,'<f')*k for n in('pgw','pgh')];r=max(w/(peek(a,'vieww')-2*peek(a,'gap')),h/(peek(a,'clienth')-peek(a,'barh')-2*peek(a,'gap')));return abs(r-1)<.01
+        z=[(fits(),a.post(0x100,0x22,0,.4))[0] for _ in range(3)];ok(z==[True]*3,'pages of any size fit the window %s'%z);resize(a,900);ok(fits(),'and another window size');a.post(0x100,0x6B,0,.4);ok(not fits(),'until another zoom is chosen')
+        a.post(0x100,0x34,0,.8);ok(peek(a,'pv_mode')==0,'4: back to the first way')
+    finally: a.kill()
+def test_show():
+    print('--- presentation');a=App(P('a.pdf'));S=lambda:peek(a,'show_hwnd','<Q')
+    try:
+        a.cmd(51);a.post(0x100,0x74,0,1);h=S();ok(h and u.IsWindowVisible(W.HWND(h)),'F5: a window of its own');r=W.RECT();u.GetWindowRect(W.HWND(h),C.byref(r))
+        sw,sh=u.GetSystemMetrics(0),u.GetSystemMetrics(1);ok((r.right-r.left,r.bottom-r.top)==(sw,sh) and peek(a,'show_page')==0,'over the whole screen, from the first page')
+        b=type('B',(),{})();b.h=W.HWND(h);b.alive=a.alive;pix=lambda:App.shot(b)
+        def k(v,t=.4): u.PostMessageW(W.HWND(h),0x100,v,0);time.sleep(t);a.alive()
+        im=pix();pw,ph=[at(a,peek(a,n,'<Q'),'<f') for n in('pgw','pgh')];f=min(sw/pw,sh/ph);x0=(sw-pw*f)/2
+        ok(im.getpixel((int(x0)-8,sh//2))==(0,0,0) and im.getpixel((int(x0)+8,sh//2))==(255,255,255) and im.getpixel((sw//2,4))==(255,255,255),'the page as high as the screen, black beside it')
+        ok(len(im.crop((int(x0),0,sw//2,sh//3)).getcolors(99999))>5,'its text is there')
+        k(0x22);ok(peek(a,'show_page')==1,'PgDn');u.PostMessageW(W.HWND(h),0x201,1,0);time.sleep(.4);ok(peek(a,'show_page')==2,'a click goes on');k(0x25);ok(peek(a,'show_page')==1,'left goes back')
+        k(0x42);ok(pix().getextrema()==((0,0),)*3,'B: black');k(0x22);ok(peek(a,'show_page')==1 and pix().getextrema()[0][1]==255,'then the same page again');k(0x57);ok(pix().getextrema()==((255,255),)*3,'W: white');k(0x57)
+        k(0x33);ok(peek(a,'show_num')==3,'a number');k(0x0D);ok(peek(a,'show_page')==2 and peek(a,'show_num')==0,'and Enter: that page')
+        k(0x22);ok(peek(a,'show_blank')==3 and S(),'after the last page: the end');k(0x21);ok(peek(a,'show_blank')==0 and peek(a,'show_page')==2,'back from there');k(0x22);k(0x22);ok(S()==0,'on once more: closed')
+        ok(peek(a,'curpage')==2,'the document is at the page shown last')
+        a.cmd(52);a.cmd(51);a.cmd(126,1);h=S();b.h=W.HWND(h);ok(h and peek(a,'show_page')==1,'the button: from the page in view')
+        u.PostMessageW(W.HWND(h),0x200,0,a.xy(50,50));u.PostMessageW(W.HWND(h),0x200,0,a.xy(90,90));time.sleep(.4);ok(peek(a,'show_ui')==1 and pix().getpixel((sw-int(30*a.dpi/96),sh-int(30*a.dpi/96)))!=(0,0,0),'the pointer moved: the page number shows');time.sleep(2.2);ok(peek(a,'show_ui')==0,'and goes')
+        a.cmd(87,1.2);ok(S()==0,'the document changed: it ends');a.cmd(126,1);h=S();k(27);ok(S()==0,'Esc');a.cmd(51)
+    finally: a.kill()
 def test_palette():
     """Leaves the colours kept in HKCU as it found them"""
     print('--- palette and text styles');import winreg
@@ -754,7 +806,7 @@ def test_lang():
         a.cmd(91);time.sleep(.5);ok(peek(a,'lang')==0 and kept()==0 and (abs(ko-bar()).sum()==0),'command 91 brings the Korean back as it was')
         a.cmd(92);a.kill();b=App(P('a.pdf'),panel=False);xs.append(b);time.sleep(.5)
         ok(peek(b,'lang')==1,'the choice is there at the next start')
-        s=b.dpi/96;b.click(int(1117*s),int(20*s),.8);u.GetClassNameW
+        s=b.dpi/96;b.click(int(1213*s),int(20*s),.8);u.GetClassNameW
         w=u.FindWindowW(C.c_wchar_p('#32768'),None);ok(w!=0,'the language button opens a menu of the two languages')
         b.post(0x100,0x1B,0,.3);b.kill()
     finally:
@@ -1614,7 +1666,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_export();test_exporttab();test_exportimg();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_export();test_exporttab();test_exportimg();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

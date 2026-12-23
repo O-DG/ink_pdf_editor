@@ -35,6 +35,7 @@ core::arch::global_asm!(
     include_str!("table.s"),
     include_str!("office.s"),
     include_str!("hwp.s"),
+    include_str!("show.s"),
     include_str!("hands.s"),
     include_str!("data.s"),
     include_str!("rsrc.s"),

@@ -78,6 +78,7 @@ PROC start,128
  STR rdx,"PanelOn"         # the page panel as it was left
  inv reg_getd,+k_app,rdx,1
  mov [rip+pan_on],eax
+ call pv_load
  # window
  STR rcx,"InkPdfViewer"
  call u8w
@@ -110,7 +111,7 @@ PROC start,128
  inv pn_args,r12,"dword ptr [rbp+_msg]"
 16: inv RegisterClassExW,_wc
  inv GetSystemMetrics,16   # wide enough for every button with its name, if the screen is
- mov r12d,1340
+ mov r12d,1400
  cmp eax,r12d
  cmovl r12d,eax
  inv GetSystemMetrics,17
@@ -321,7 +322,11 @@ PROC relayout
  movsd [rip+scale],xmm0
  cmp dword ptr [rip+ov_on],0
  jne .Lrl_grid
- xor ebx,ebx
+ call pv_two
+ jz 1f
+ call pv_pairs
+ jmp 9f
+1: xor ebx,ebx
  xor edi,edi               # widest
  mov esi,[rip+gap]
 2: cmp ebx,[rip+npages]
@@ -418,6 +423,22 @@ PROC relayout
 # neither a drag nor the inertia of a flick can push the paper away.
 PROC view_changed
  inv EnterCriticalSection,+g_lock
+ mov eax,[rip+npages]      # the page in use may be gone
+ dec eax
+ xor ecx,ecx
+ test eax,eax
+ cmovs eax,ecx
+ cmp [rip+pv_cur],eax
+ jbe 1f
+ mov [rip+pv_cur],eax
+1: call pv_one             # one row at a time: within that
+ jz 11f
+ call pv_place
+ mov esi,eax
+ mov edi,edx
+ mov r9d,ecx
+ jmp 7f
+11:
  mov r8d,[rip+clienth]
  sub r8d,[rip+barh]
  mov eax,[rip+doch]
@@ -450,11 +471,17 @@ PROC view_changed
  jge 6f
  cmp r15d,r14d
  jg 45f
- mov [rip+curpage],ebx
+ call pv_two               # of a pair the first one
+ jz 44f
+ mov eax,[rip+curpage]
+ cmp r15d,[rcx+rax*4]
+ je 45f
+44: mov [rip+curpage],ebx
 45: call page_px
  add edx,r15d
  cmp edx,r12d
  jle 5f
+ call pv_wide
  cmp eax,r9d
  cmovg r9d,eax
  cmp esi,-1
@@ -462,7 +489,20 @@ PROC view_changed
  mov edi,ebx
 5: inc ebx
  jmp 4b
-6: cmp esi,-1
+6: cmp dword ptr [rip+ov_on],0 # or the one gone to, while its row is the one in view
+ jne 65f
+ mov ebx,[rip+pv_cur]
+ call pv_row
+ mov r8d,eax
+ mov ebx,[rip+curpage]
+ call pv_row
+ cmp eax,r8d
+ jne 61f
+ mov eax,[rip+pv_cur]
+ mov [rip+curpage],eax
+61: mov eax,[rip+curpage]
+ mov [rip+pv_cur],eax
+65: cmp esi,-1
  jne 7f
  mov esi,[rip+curpage]
  mov edi,esi
@@ -498,6 +538,7 @@ PROC zoom_to,32
  maxsd xmm0,[rip+zmin]
  minsd xmm0,[rip+zmax]
  movapd xmm6,xmm0
+ mov dword ptr [rip+pv_fit],0
  mov r12d,ecx
  sub r12d,[rip+viewx]
  mov r13d,edx
@@ -557,6 +598,8 @@ zoom_center:               # xmm0 = new zoom around the middle of the view
  jmp zoom_to
 # fit_zoom: ecx = 0 width / 1 whole page -> xmm0
 fit_zoom:
+ call pv_two
+ jnz .Lfz_two
  mov r8d,[rip+curpage]
  mov eax,[rip+vieww]
  sub eax,[rip+gap]
@@ -580,6 +623,41 @@ fit_zoom:
  cvtsi2sd xmm1,dword ptr [rip+dpi]
  divsd xmm0,xmm1
  ret
+.Lfz_two:                  # a pair: twice the wider one, the higher one
+ push rbx
+ push rcx
+ mov ebx,[rip+curpage]
+ call pv_row
+ mov edx,eax
+ lea r8d,[rax+rcx-1]
+ mov rax,[rip+pgw]
+ movss xmm3,dword ptr [rax+rdx*4]
+ maxss xmm3,dword ptr [rax+r8*4]
+ addss xmm3,xmm3
+ mov rax,[rip+pgh]
+ movss xmm4,dword ptr [rax+rdx*4]
+ maxss xmm4,dword ptr [rax+r8*4]
+ cvtss2sd xmm3,xmm3
+ cvtss2sd xmm4,xmm4
+ pop rcx
+ pop rbx
+ mov edx,[rip+gap]
+ mov eax,[rip+vieww]
+ sub eax,edx
+ sub eax,edx
+ sub eax,edx
+ cvtsi2sd xmm0,eax
+ divsd xmm0,xmm3
+ test ecx,ecx
+ jz 2b
+ mov eax,[rip+clienth]
+ sub eax,[rip+barh]
+ sub eax,edx
+ sub eax,edx
+ cvtsi2sd xmm2,eax
+ divsd xmm2,xmm4
+ minsd xmm0,xmm2
+ jmp 2b
 # overview: ecx = page to show when leaving (-1: the one it was entered from). Toggles
 #  between the reading view and all pages as a grid
 PROC overview
@@ -637,6 +715,7 @@ PROC goto_page             # ecx = page (clamped)
  js 2f
  cmp ecx,edx
  cmovg ecx,edx
+ mov [rip+pv_cur],ecx
  mov rax,[rip+pgy]
  mov eax,[rax+rcx*4]
  sub eax,[rip+gap]
@@ -644,6 +723,8 @@ PROC goto_page             # ecx = page (clamped)
  call view_changed
 2: LEAVE_
 center_view:               # after open: top of the first page, centred
+ mov dword ptr [rip+pv_fit],1
+ mov dword ptr [rip+pv_cur],0
  mov eax,[rip+docw]
  sub eax,[rip+vieww]
  sar eax,1
@@ -773,7 +854,9 @@ PROC open_path,32          # rcx = UTF-16 path
  mov dword ptr [rip+curpage],0
  mov dword ptr [rip+pancur],-1
  call set_view
- xor ecx,ecx
+ mov ecx,[rip+pv_mode]     # one row at a time: all of it
+ shr ecx,1
+ and ecx,1
  call fit_zoom
  minsd xmm0,[rip+zopen]
  movsd [rip+zoom],xmm0
@@ -1729,6 +1812,11 @@ PROC command               # ecx = id
  jne 2f
  inv overview,~0
  jmp 9f
+2: lea eax,[rbx-120]       # how the pages are laid out, the presentation
+ cmp eax,7
+ ja 2f
+ inv pv_command,rbx
+ jmp 9f
 2: cmp ebx,82              # the page as a picture
  jne 2f
  call shot_cur
@@ -1809,6 +1897,7 @@ PROC command               # ecx = id
  mov ecx,1
  call fit_zoom
  call zoom_center
+ mov dword ptr [rip+pv_fit],1
  inv goto_page,esi
  jmp 9f
 2: cmp ebx,33
@@ -1824,15 +1913,13 @@ PROC command               # ecx = id
  jmp 9f
 2: cmp ebx,50
  jne 2f
- mov ecx,[rip+curpage]
- dec ecx
- call goto_page
+ mov ecx,-1
+ call pv_step
  jmp 9f
 2: cmp ebx,51
  jne 2f
- mov ecx,[rip+curpage]
- inc ecx
- call goto_page
+ mov ecx,1
+ call pv_step
  jmp 9f
 2: cmp ebx,52
  jne 2f
@@ -1871,22 +1958,24 @@ PROC command               # ecx = id
  test eax,eax
  jnz 9f
 2: SCALE esi,80
+ xor ecx,ecx
+ xor edx,edx
  cmp ebx,54
  jne 2f
- sub [rip+scrolly],esi
+ sub edx,esi
  jmp 7f
 2: cmp ebx,55
  jne 2f
- add [rip+scrolly],esi
+ add edx,esi
  jmp 7f
 2: cmp ebx,56
  jne 2f
- sub [rip+scrollx],esi
+ sub ecx,esi
  jmp 7f
 2: cmp ebx,57
  jne 8f
- add [rip+scrollx],esi
-7: call view_changed
+ add ecx,esi
+7: call pv_scroll
  jmp 9f
 8: # tool state, also without a document
  mov eax,ebx
@@ -2890,6 +2979,9 @@ c_pw: .double 0.13333333333333333
 thumb:                     # -> eax = top (0 = none), edx = height, in client pixels
  mov r9d,[rip+doch]
  mov r11d,[rip+scrolly]
+ xor eax,eax               # (a row alone, in the middle: above the start)
+ test r11d,r11d
+ cmovs r11d,eax
 thumb_calc:                # r9d = content height, r11d = scroll position
  mov r8d,[rip+clienth]
  sub r8d,[rip+barh]
@@ -3239,7 +3331,11 @@ PROC thumb_move            # ecx = client y
  imul r8d
  idiv r9d
  mov [rip+scrolly],eax
- call view_changed
+ call pv_one
+ jz 5f
+ mov eax,[rip+scrolly]
+ call pv_at
+5: call view_changed
 9: LEAVE_
 PROC on_move,16            # ecx, edx
  mov r12d,ecx
@@ -3616,12 +3712,13 @@ PROC on_wheel,16           # ecx = delta, edx = key flags, r8 = screen point
  imul ebx
  mov ecx,120
  idiv ecx
+ neg eax
+ xor ecx,ecx
+ mov edx,eax
  test esi,4                # Shift: sideways
- jnz 4f
- sub [rip+scrolly],eax
- jmp 5f
-4: sub [rip+scrollx],eax
-5: call view_changed
+ jz 5f
+ xchg ecx,edx
+5: call pv_scroll
  mov ecx,[rip+curx]
  mov edx,[rip+cury]
  call hover

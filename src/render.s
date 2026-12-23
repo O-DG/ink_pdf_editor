@@ -495,6 +495,13 @@ PROC pick_job,48
  jae 7f
  call .Lpj_base
  jnz .Lpj_ret
+ call pv_two               # the other one of the next pair
+ jz 7f
+ lea ebx,[r14+2]
+ cmp ebx,[rip+npages]
+ jae 7f
+ call .Lpj_base
+ jnz .Lpj_ret
 7: mov ebx,r13d
  dec ebx
  js .Lpj_ret
