@@ -27,7 +27,7 @@ _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','PenColors','HiColors','RecentColors'):
+for _n in ('PanelOn','Recent','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','PenColors','HiColors','RecentColors'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -49,7 +49,7 @@ def _thumbs_back():
         except OSError: pass
 atexit.register(_thumbs_back)
 def _panel_shown():                # and the tools as they are at first
-    for n in ('PanelOn','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize'):
+    for n in ('PanelOn','RecentView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile'):
         try: winreg.DeleteValue(_pk,n)
         except OSError: pass
 from PIL import Image
@@ -184,7 +184,7 @@ def test_edit(name):
     im1=a.shot();n1=peek(a,'doclen','<Q');box=(174+X,60,990+X,800);same=lambda p,q:ImageChops.difference(p.crop(box),q.crop(box)).getbbox() is None
     ok(peek(a,'hist_i')==10,'ten revisions')
     for _ in range(10): a.cmd(20,.2)
-    ok(peek(a,'doclen','<Q')==n0 and same(a.shot(),im0),'undo everything restores the original')
+    time.sleep(.7);ok(peek(a,'doclen','<Q')==n0 and same(a.shot(),im0),'undo everything restores the original')
     for _ in range(10): a.cmd(21,.2)
     ok(peek(a,'doclen','<Q')==n1 and same(a.shot(),im1),'redo everything')
     a.cmd(11);a.cmd(51,1);edit(a,300,325,'회전 쪽','Rotated page text')
@@ -752,14 +752,19 @@ def test_lang():
         a.cmd(91);time.sleep(.5);ok(peek(a,'lang')==0 and kept()==0 and (abs(ko-bar()).sum()==0),'command 91 brings the Korean back as it was')
         a.cmd(92);a.kill();b=App(P('a.pdf'),panel=False);xs.append(b);time.sleep(.5)
         ok(peek(b,'lang')==1,'the choice is there at the next start')
-        s=b.dpi/96;b.click(int(979*s),int(20*s),.8);u.GetClassNameW
+        s=b.dpi/96;b.click(int(1025*s),int(20*s),.8);u.GetClassNameW
         w=u.FindWindowW(C.c_wchar_p('#32768'),None);ok(w!=0,'the language button opens a menu of the two languages')
         b.post(0x100,0x1B,0,.3);b.kill()
     finally:
         for x in xs: x.kill()
         winreg.SetValueEx(key,'Lang',0,winreg.REG_DWORD,0)
+def clip_open():                   # another program (the clipboard history) may be reading it just now
+    for _ in range(100):
+        if u.OpenClipboard(None): return
+        time.sleep(.03)
+    raise OSError('the clipboard stays busy')
 def clip_text():                   # the clipboard's text, None when it holds something else
-    u.OpenClipboard(None)
+    clip_open()
     try:
         if not u.IsClipboardFormatAvailable(13): return None if u.CountClipboardFormats() else ''
         k=C.windll.kernel32;k.GlobalLock.restype=C.c_void_p;u.GetClipboardData.restype=C.c_void_p;h=C.c_void_p(u.GetClipboardData(13));p=k.GlobalLock(h)
@@ -768,7 +773,7 @@ def clip_text():                   # the clipboard's text, None when it holds so
     finally: u.CloseClipboard()
 def clip_set(t):
     k=C.windll.kernel32;k.GlobalAlloc.restype=C.c_void_p;k.GlobalLock.restype=C.c_void_p
-    u.OpenClipboard(None);u.EmptyClipboard()
+    clip_open();u.EmptyClipboard()
     if t:
         b=(t+'\0').encode('utf-16-le');h=k.GlobalAlloc(2,len(b));C.memmove(k.GlobalLock(C.c_void_p(h)),b,len(b));k.GlobalUnlock(C.c_void_p(h))
         u.SetClipboardData(13,C.c_void_p(h))
@@ -836,8 +841,15 @@ def tp_click(a,i,t=.5):
 def tp_open(a,t):                  # the options of tool t, whatever was open
     if peek(a,'mode')!=t: a.cmd(t)
     if peek(a,'tp_tool')!=t: a.cmd(t)
+    for _ in range(30):            # a busy machine
+        if peek(a,'tp_tool')==t and peek(a,'tp_hwnd','<Q'): break
+        time.sleep(.1)
 def test_tooldbl():
     print('--- tool options by double click');a=App(P('a.pdf'));hand(a,P('many.pdf'))
+    for _ in range(50):
+        if peek(a,'tab_n')==2 and peek(a,'npages')==40: break
+        time.sleep(.1)
+    time.sleep(.5)
     def box(): r=W.RECT();u.GetWindowRect(W.HWND(peek(a,'tp_hwnd','<Q')),C.byref(r));return r
     def at(t):                     # a point on its button: its options open right under it
         tp_open(a,t);p=W.POINT(0,0);u.ClientToScreen(a.h,C.byref(p));x=box().left-p.x+12;a.cmd(9,.2)
@@ -1094,7 +1106,7 @@ def test_maskclick():
 def test_fitwidth():
     print('--- fit to width button');a=App(P('a.pdf'));a.cmd(60);X=a.dx
     try:
-        s=a.dpi/96;a.cmd(32);z0=peek(a,'zoom','<d');a.click(int(857*s),int(20*s),.8)
+        s=a.dpi/96;a.cmd(32);z0=peek(a,'zoom','<d');a.click(int(903*s),int(20*s),.8)
         z1=peek(a,'zoom','<d');ok(z1>z0*1.05,'the toolbar button fits the page to the width (%.2f -> %.2f)'%(z0,z1))
         cw=peek(a,'clientw');pw=peek(a,'vieww');ok(peek(a,'scrollx')==0 or True,'(the page spans the view)')
         a.cmd(34);z2=peek(a,'zoom','<d');a.cmd(33);ok(abs(peek(a,'zoom','<d')-z1)<1e-6 and z2==1.0,'the same as the key 2')
@@ -1131,10 +1143,10 @@ def test_clipcopy():
     a=App(P('img.pdf'));a.cmd(60)
     try:
         clip_set('x');a.cmd(80);a.cmd(78,1.0);t=clip_text() or ''
-        u.OpenClipboard(None);pic=u.IsClipboardFormatAvailable(8);u.CloseClipboard()
+        clip_open();pic=u.IsClipboardFormatAvailable(8);u.CloseClipboard()
         ok('above the picture' in t and pic,'text and a picture with the page that has one (%r)'%t)
         if pic:
-            u.OpenClipboard(None);k=C.windll.kernel32;k.GlobalLock.restype=C.c_void_p;k.GlobalSize.restype=C.c_size_t;u.GetClipboardData.restype=C.c_void_p
+            clip_open();k=C.windll.kernel32;k.GlobalLock.restype=C.c_void_p;k.GlobalSize.restype=C.c_size_t;u.GetClipboardData.restype=C.c_void_p
             h=C.c_void_p(u.GetClipboardData(8));n=k.GlobalSize(h);raw=C.string_at(k.GlobalLock(h),n);k.GlobalUnlock(h);u.CloseClipboard()
             w,hh=struct.unpack('<ii',raw[4:12]);px=raw[40:];reds=sum(1 for q in range(0,len(px)-2,3) if px[q]<40 and px[q+1]<40 and px[q+2]>200)
             ok(w>=100 and hh>=100 and reds>1000,'the picture holds the red part of the image (%dx%d, %d red pixels)'%(w,hh,reds))
@@ -1153,6 +1165,111 @@ def test_drawhl():
         n=sum(1 for x in range(int(340*sc),int(500*sc)) for y in range(int(170*sc),int(195*sc)) if im.getpixel((x,y))[2]>230 and im.getpixel((x,y))[0]<190)
         os.remove(f);ok(n>300,'the line is tinted blue (%d pixels)'%n)
     finally: a.kill()
+
+def clip_dib():                    # the picture on the clipboard: width, height, its bytes (bottom row first)
+    k=C.windll.kernel32;k.GlobalLock.restype=C.c_void_p;k.GlobalSize.restype=C.c_size_t;u.GetClipboardData.restype=C.c_void_p
+    clip_open()
+    try:
+        h=u.GetClipboardData(8)
+        if not h: return 0,0,b''
+        h=C.c_void_p(h);raw=C.string_at(k.GlobalLock(h),k.GlobalSize(h));k.GlobalUnlock(h);w,hh=struct.unpack('<ii',raw[4:12]);return w,hh,raw[40:]
+    finally: u.CloseClipboard()
+def keys(a,*vk):                   # Shift, Ctrl held as the program sees them (its thread shares the state for that)
+    t=u.GetWindowThreadProcessId(a.h,None);me=C.windll.kernel32.GetCurrentThreadId();ok_=u.AttachThreadInput(me,t,True)
+    st=(C.c_ubyte*256)();[st.__setitem__(v,0x80) for v in vk];return bool(ok_ and u.SetKeyboardState(st))
+def chord(a,vk,*mods,t=.6):
+    keys(a,*mods);a.post(0x100,vk,0,t);keys(a)
+def test_capture():
+    """Leaves the clipboard as it found it; runs only when it held text or nothing"""
+    print('--- captures');old=clip_text()
+    if old is None: print('skip  the clipboard holds something other than text');return
+    png=os.path.join(tempfile.gettempdir(),'inkshot%d.png'%os.getpid());a=App(P('img.pdf'));a.cmd(60);X=a.dx
+    try:
+        a.post(0x100,0x43,0,.4);ok(peek(a,'mode')==16,'C: the capture tool')
+        n=peek(a,'doclen','<Q');clip_set('x');a.click(373+X,389,2);w,h,b=clip_dib()
+        ok(abs(w-417)<4 and abs(h-417)<4,'a click takes the picture, 300 dots to the inch (%dx%d)'%(w,h))
+        q=lambda x,y:b[y*((w*3+3)&~3)+x*3:][:3];ok(len(b)>0 and q(w//4,h*3//4)==bytes([0,0,255]) and q(w*3//4,h//4)==bytes([0,255,255]),'the right way up, in its colours')
+        ok(peek(a,'doclen','<Q')==n and peek(a,'toast_on')==1,'the document stays as it is; a notice says so')
+        k=peek(a,'shot_n');a.click(800+X,600,.6);ok(peek(a,'shot_n')==k,'a click on bare paper takes nothing')
+        a.drag([(300+X,300),(400+X,380),(500+X,400)],.3);time.sleep(1.5);w,h,b=clip_dib();ok(abs(w-625)<5 and abs(h-312)<5,'a drag takes that part of the page (%dx%d)'%(w,h))
+        a.cmd(31);a.cmd(31);a.cmd(82,2);w,h,b=clip_dib();ok((w,h)==(2550,3300),'the whole page, whatever the zoom (%dx%d)'%(w,h))
+        a.cmd(9);a.cmd(32);n=peek(a,'ob_n');a.post(0x200,0,a.xy(20+X,600),.3)
+        a.cmd(79,2.5);i=peek(a,'ob_sel');r=obrec(a,i) if i>=0 else (0,)*6;ok(i>=0 and r[1]==1 and r[4]-r[2]>400,'Ctrl+V: the picture is on the page, chosen (%s)'%(r,))
+        f=save(a,'pasted.pdf');ok(check_pdf.load(f) is not None and b'/Subtype /Image' in open(f,'rb').read(),'saved: a valid PDF with the picture')
+        a.cmd(20,1);a.post(0x200,0,a.xy(300+X,300),.4);ok(peek(a,'ob_n')==0,'one undo takes it away')
+    finally: a.kill()
+    os.environ['INKPDF_SHOTFAKE']='1';a=App(P('img.pdf'));X=a.dx;os.environ.pop('INKPDF_SHOTFAKE') # the screen: Windows does not let the tests' desktop be read, a pattern stands in (blue = x, green = y)
+    try:
+        a.cmd(16);tp_open(a,16);ok(peek(a,'tp_tool')==16,'the options of the capture tool');im=a.shot()
+        tp_click(a,418);ok(peek(a,'shot_file')==1 and peek(a,'tp_tool')==16,'a file too: on');tp_click(a,418);ok(peek(a,'shot_file')==0,'and off');a.cmd(9)
+        sw,sh=u.GetSystemMetrics(78),u.GetSystemMetrics(79);k=peek(a,'shot_n')
+        a.post(0x111,81,0,1.5);h=peek(a,'shot_ovl','<Q');ok(h and not u.IsWindowVisible(a.h),'an area of the screen: this window steps aside')
+        if h:
+            H=W.HWND(h);r=W.RECT();u.GetWindowRect(H,C.byref(r));ok((r.right-r.left,r.bottom-r.top)==(sw,sh),'the choice covers the whole screen')
+            for m,p,x,y in ((0x201,1,100,120),(0x200,1,200,200),(0x200,1,400,270),(0x202,0,400,270)): u.PostMessageW(H,m,p,(y<<16)|x);time.sleep(.1)
+            time.sleep(1.2);w,hh,b=clip_dib();ok((w,hh)==(300,150) and peek(a,'shot_n')==k+1,'the area dragged is on the clipboard (%dx%d)'%(w,hh));ok(b[(hh-1)*w*3:][:3]==bytes([100,120,0]) and b[(w-1)*3:][:3]==bytes([399%256,269%256,0]),'exactly that area')
+            ok(u.IsWindowVisible(a.h) and peek(a,'shot_ovl','<Q')==0,'and the window is back')
+        a.post(0x111,81,0,1.5);h=peek(a,'shot_ovl','<Q')
+        if h: u.PostMessageW(W.HWND(h),0x100,27,0)
+        time.sleep(.8);ok(h and u.IsWindowVisible(a.h) and peek(a,'shot_n')==k+1,'Esc: nothing taken')
+        a.post(0x111,83,0,2);w,hh,b=clip_dib();ok((w,hh)==(sw,sh),'the whole screen (%dx%d)'%(w,hh))
+    finally: a.kill()
+    os.environ['INKPDF_SHOTOUT']=png;a=App(P('img.pdf'));os.environ.pop('INKPDF_SHOTOUT')
+    try:
+        a.cmd(82,2.5);im=Image.open(png);im.load();ok(im.size==(2550,3300) and im.getpixel((520,1000))[:3]==(255,0,0),'a PNG file as well (%s)'%(im.size,))
+    finally:
+        a.kill();clip_set(old)
+        if os.path.exists(png): os.remove(png)
+def test_keys():
+    """Leaves the clipboard as it found it"""
+    print('--- shortcuts');old=clip_text()
+    if old is None: print('skip  the clipboard holds something other than text');return
+    a=App(P('pii.pdf'));a.cmd(60);X=a.dx;S,CT=0x10,0x11
+    try:
+        ok(keys(a),'the keys held can be told to the program')
+        a.post(0x100,0x4D,0,.4);ok(peek(a,'mode')==15,'M: mask');a.click(420+X,183,.8);a.click(420+X,233,.8);a.cmd(9)
+        hov=lambda:a.post(0x200,0,a.xy(300+X,700),.4)
+        a.click(420+X,183);keys(a,CT);a.click(420+X,223);keys(a);ok(peek(a,'ms_n')==2,'Ctrl+click adds an object (%d)'%peek(a,'ms_n'))
+        keys(a,S);a.click(420+X,223);keys(a);ok(peek(a,'ms_n')==1,'Shift+click on it takes it out (%d)'%peek(a,'ms_n'))
+        a.cmd(9);a.click(420+X,183);chord(a,0x58,CT);hov();ok(peek(a,'ob_n')==1,'Ctrl+X cuts (%d)'%peek(a,'ob_n'))
+        chord(a,0x56,CT,t=1);hov();i=peek(a,'ob_sel');r=obrec(a,i) if i>=0 else (0,)*6;ok(peek(a,'ob_n')==2 and r[1]==4 and r[4]-r[2]>100,'Ctrl+V brings what was cut back (%s)'%(r,))
+        chord(a,0x44,CT,t=1);hov();ok(peek(a,'ob_n')==3,'Ctrl+D doubles it')
+        a.cmd(9);a.click(420+X,263);keys(a,S);a.click(420+X,303);keys(a);ok(peek(a,'cs_n')==2,'Shift+click adds a line of text (%d)'%peek(a,'cs_n'))
+        chord(a,0x43,CT,t=1);t=clip_text() or '';ok('Mail:' in t and 'Not:' in t and '\r\n' in t,'Ctrl+C copies both lines (%r)'%t)
+        a.cmd(9);chord(a,0x47,CT,t=.1)
+        for _ in range(30):
+            d=a.dialog()
+            if d: break
+            time.sleep(.1)
+        ok(bool(d),'Ctrl+G asks for a page')
+        if d: D=W.HWND(d[0][0]);u.GetDlgItem.restype=C.c_void_p;e=W.HWND(u.GetDlgItem(D,202));u.PostMessageW(e,0x102,ord('2'),0);time.sleep(.2);u.PostMessageW(D,0x111,1,0);time.sleep(.6)
+        ok(peek(a,'curpage')==1,'and goes there (%d)'%peek(a,'curpage'))
+        chord(a,0x24,CT);ok(peek(a,'curpage')==0,'Ctrl+Home: the first page');chord(a,0x23,CT);ok(peek(a,'curpage')==1,'Ctrl+End: the last')
+        w=lambda:peek(a,'scrollh') if 'scrollh' in SYM else 0
+        n=peek(a,'npages');chord(a,0x2E,CT,t=1.2);ok(peek(a,'npages')==n-1,'Ctrl+Delete: the page goes');chord(a,0x5A,CT,t=1.2);ok(peek(a,'npages')==n,'Ctrl+Z: it is back')
+        L=peek(a,'doclen','<Q');chord(a,0x52,CT,t=1.2);chord(a,0x24,CT);ok(peek(a,'doclen','<Q')>L,'Ctrl+R turns the page');f=save(a,'keyrot.pdf');ok(b'/Rotate 90' in open(f,'rb').read(),'a quarter to the right')
+        chord(a,0x5A,CT,t=1.2);chord(a,0x52,CT,S,t=1.2);f=save(a,'keyrot2.pdf');ok(b'/Rotate 270' in open(f,'rb').read(),'Ctrl+Shift+R: to the left')
+        a.post(0x100,0x50,0,.4);a.post(0x100,0xDD,0,.4);p=peek(a,'pen_sz');a.post(0x100,0xDD,0,.4);q=peek(a,'pen_sz');a.post(0x100,0xDB,0,.4);ok(q>p and peek(a,'pen_sz')==p,'[ and ]: the pen (%d %d)'%(p,q))
+        a.cmd(9);z=peek(a,'textsize');a.post(0x100,0xDD,0,.4);ok(peek(a,'textsize')==z+2,'or the size of text');a.post(0x100,0xDB,0,.4)
+        a.post(0x100,0x70,0,.8);h=peek(a,'hk_hwnd','<Q');ok(h and u.IsWindowVisible(W.HWND(h)),'F1: the list of shortcuts')
+        if h: u.PostMessageW(W.HWND(h),0x100,27,0);time.sleep(.4)
+        ok(peek(a,'hk_hwnd','<Q')==0,'Esc closes it')
+        hand(a,P('img.pdf'));time.sleep(1);ok(peek(a,'tab_n')==2,'another document');n=peek(a,'doclen','<Q');clip_set('x');chord(a,0x56,CT,t=1);ok(peek(a,'doclen','<Q')==n,'objects of one document are not put into another')
+    finally: a.kill();clip_set(old)
+
+def test_capbar():
+    """Split panes: the toolbar's Fit width and the capture options act on the pane in use"""
+    print('--- capture and fit width with panes');old=clip_text()
+    if old is None: print('skip  the clipboard holds something other than text');return
+    a=App(P('img.pdf'));hand(a,P('a.pdf'));b=None
+    try:
+        a.cmd(65,1);b=wait_kid(a,set());ok(b and peek(a,'pn_act')==1,'two panes, the second in use')
+        if not b: return
+        z=peek(a,'zoom','<d');zb=peek(b,'zoom','<d');a.cmd(33,1);ok(peek(a,'zoom','<d')==z and peek(b,'zoom','<d')!=zb,'Fit width goes to the pane in use')
+        a.cmd(16,.6);ok(peek(b,'mode')==16,'the capture tool is on in both');tp_open(a,16);tp_click(a,418);ok(peek(b,'shot_file')==1,'a file too: the pane knows')
+        tp_click(a,418);ok(peek(b,'shot_file')==0,'and that it is off again')
+        tp_click(a,415);time.sleep(1.5);ok(peek(b,'shot_n')==1 and peek(a,'shot_n')==0,'"This whole page" is the page of the pane in use')
+    finally: a.kill();clip_set(old)
 
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
@@ -1311,7 +1428,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_clipcopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_hands();test_updcard()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

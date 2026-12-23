@@ -6,6 +6,7 @@
 .set M_PEN,12
 .set M_HIGH,13
 .set M_STAMP,14
+.set M_CAP,16               # pictures of a part of the page (capture.s)
 .set M_MASK,15              # covers what is private: a black box, made final (mask.s)
 .set CUR_OPEN,1            # the hands (hands.s), beside the numbers of the system's pointers
 .set CUR_SHUT,2
@@ -1625,7 +1626,11 @@ PROC command               # ecx = id
  jne 27f
  call pk_all
  jmp 9f
-27: lea eax,[rbx-60]
+27: cmp ebx,93             # F1: the shortcuts
+ jne 28f
+ call hk_open
+ jmp 9f
+28: lea eax,[rbx-60]
  cmp eax,4
  ja 2f
  call merge_command
@@ -1699,6 +1704,14 @@ PROC command               # ecx = id
  jne 2f
  call stamp_cmd
  jmp 9f
+2: mov ecx,ebx             # the screen: an area, all of it
+ sub ecx,81
+ je 21f
+ cmp ecx,2
+ jne 2f
+ mov ecx,1
+21: call shot_screen
+ jmp 9f
 2: cmp dword ptr [rip+npages],0 # everything else needs a document
  je 8f
  cmp ebx,2
@@ -1715,6 +1728,40 @@ PROC command               # ecx = id
 2: cmp ebx,35
  jne 2f
  inv overview,~0
+ jmp 9f
+2: cmp ebx,82              # the page as a picture
+ jne 2f
+ call shot_cur
+ jmp 9f
+2: cmp ebx,84              # Ctrl+X, Ctrl+D
+ jne 2f
+ call pk_cut
+ jmp 9f
+2: cmp ebx,85
+ jne 2f
+ call pk_dup
+ jmp 9f
+2: cmp ebx,86              # the page turned left, right
+ jne 2f
+ inv page_rotate,"dword ptr [rip+curpage]",270
+ jmp 9f
+2: cmp ebx,87
+ jne 2f
+ inv page_rotate,"dword ptr [rip+curpage]",90
+ jmp 9f
+2: cmp ebx,88              # the page deleted
+ jne 2f
+ inv page_delete,"dword ptr [rip+curpage]"
+ jmp 9f
+2: cmp ebx,89
+ jne 2f
+ call goto_dialog
+ jmp 9f
+2: lea eax,[rbx-95]        # the mask tool: look for what is private, make the boxes final
+ cmp eax,4
+ ja 2f
+ lea ecx,[rax+410]
+ call mk_action
  jmp 9f
 2: lea eax,[rbx-32]        # the fitting zooms are for the reading view
  cmp eax,2
@@ -1833,6 +1880,8 @@ PROC command               # ecx = id
  cmp eax,3
  jbe 80f
  cmp ebx,M_MASK
+ je 80f
+ cmp ebx,M_CAP
  jne 2f
 80:
  cmp ebx,[rip+mode]        # the tool again: its options
@@ -1859,6 +1908,23 @@ PROC command               # ecx = id
  lea rcx,[rip+tx_bold]
  xor dword ptr [rcx+rax*4],1
  call edit_style
+2: cmp dword ptr [rip+mode],M_PEN # [ and ]: the pen in use, else the size of text
+ jne 2f
+ lea eax,[rbx-44]
+ test eax,-3
+ jnz 2f
+ shr eax,1
+ lea ecx,[rax+512]         # as its - and + buttons do
+ call tp_do
+ mov eax,[rip+pen_sz]
+ xor edx,edx
+ mov ecx,10
+ div ecx
+ mov r8d,edx
+ mov edx,eax
+ STR rcx,"펜 굵기 %u.%upt"
+ call toast
+ jmp 3f
 2: cmp ebx,44
  jne 2f
  cmp dword ptr [rip+textsize],6
@@ -1869,7 +1935,14 @@ PROC command               # ecx = id
  cmp dword ptr [rip+textsize],96
  jge 2f
  add dword ptr [rip+textsize],2
-2: call redraw
+2: cmp ebx,44
+ je 21f
+ cmp ebx,46
+ jne 3f
+21: call tp_save
+ STR rcx,"글자 크기 %upt"
+ inv toast,rcx,"dword ptr [rip+textsize]",0
+3: call redraw
 9: LEAVE_
 
 # ---- toolbar ------------------------------------------------------------------------------
@@ -2739,6 +2812,10 @@ PROC paint_overlay,64      # rcx = dc
 4: cmp dword ptr [rip+drag],D_HIGH
  jne 5f
  inv hl_rect,_rc
+ mov esi,0xA000C9          # PATAND: here light blue, for what a capture takes
+ mov dword ptr [rip+ed_color],0xFFD9A8
+ cmp dword ptr [rip+mode],M_CAP
+ je 42f
  mov esi,0xA000C9          # PATAND: a highlight shows what is under it
  cmp dword ptr [rip+mode],M_MASK
  jne 41f
@@ -2947,6 +3024,7 @@ PROC on_paint,112
  mov edx,0x21
 21: inv DrawTextW,rbx,rdi,~0,_rc,rdx
 3: inv LeaveCriticalSection,+g_lock
+ inv toast_paint,rbx
  inv draw_bar,rbx
  inv pn_mark,rbx
  inv BitBlt,r12,0,0,"dword ptr [rip+barw]","dword ptr [rip+tbh]",rbx,0,0,0xCC0020 # the toolbar
@@ -3120,6 +3198,8 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  cmp dword ptr [rip+mode],M_HIGH
  je 8f
  cmp dword ptr [rip+mode],M_MASK
+ je 8f
+ cmp dword ptr [rip+mode],M_CAP
  je 8f
  mov dword ptr [rip+pen_n],0
  inv pen_add,r12,r13
@@ -3368,13 +3448,21 @@ PROC on_up,48              # ecx, edx
  jl 51f
  cmp ecx,3
  jge 52f
-51: cmp dword ptr [rip+mode],M_MASK # pressed, not dragged: the line or picture under it is covered
+51: cmp dword ptr [rip+mode],M_CAP
+ jne 511f
+ inv shot_click,r12,r13
+ jmp 8f
+511: cmp dword ptr [rip+mode],M_MASK # pressed, not dragged: the line or picture under it is covered
  jne 8f
  mov ecx,r12d
  mov edx,r13d
  call mk_click
  jmp 8f
-52: mov ebx,[rip+pen_page]
+52: cmp dword ptr [rip+mode],M_CAP
+ jne 53f
+ inv shot_drag,_rc
+ jmp 8f
+53: mov ebx,[rip+pen_page]
  mov ecx,[rbp+_rc]
  mov edx,[rbp+_rc+4]
  call page_uv
@@ -3760,7 +3848,11 @@ PROC wndproc,0x120
  call pn_paint
  jmp .Lwp_zero
 .Lwp_timer:
- cmp edi,6
+ cmp edi,7
+ jne 1f
+ call toast_off
+ jmp .Lwp_zero
+1: cmp edi,6
  jne 1f
  call tp_look
  jmp .Lwp_zero

@@ -475,43 +475,15 @@ PROC mk_click
  subsd xmm0,xmm4
  addsd xmm2,xmm4
  jmp 6f
-4: xor ecx,ecx             # a picture: the smallest one that has the point
- xor esi,esi
- movsd xmm5,[rip+c_big]
-5: cmp ecx,[rip+nimg]
- jae 55f
- mov eax,ecx
- shl eax,5
- lea rdx,[rip+imglist]
- add rdx,rax
- movsd xmm0,[rip+mk_px]
- ucomisd xmm0,[rdx]
- jb 52f
- ucomisd xmm0,[rdx+16]
- ja 52f
+4: movsd xmm0,[rip+mk_px]  # a picture
  movsd xmm1,[rip+mk_py]
- ucomisd xmm1,[rdx+8]
- jb 52f
- ucomisd xmm1,[rdx+24]
- ja 52f
- movsd xmm0,[rdx+16]
- subsd xmm0,[rdx]
- movsd xmm1,[rdx+24]
- subsd xmm1,[rdx+8]
- mulsd xmm0,xmm1
- ucomisd xmm0,xmm5
- jae 52f
- movapd xmm5,xmm0
- lea rsi,[rdx+1]           # (0 means none)
-52: inc ecx
- jmp 5b
-55: test rsi,rsi
+ call img_at
+ test rax,rax
  jz 9f
- dec rsi
- movsd xmm0,[rsi]
- movsd xmm1,[rsi+8]
- movsd xmm2,[rsi+16]
- movsd xmm3,[rsi+24]
+ movsd xmm0,[rax]
+ movsd xmm1,[rax+8]
+ movsd xmm2,[rax+16]
+ movsd xmm3,[rax+24]
 6: lea rdx,[rip+mk_box]
  movsd [rdx],xmm0
  movsd [rdx+8],xmm1

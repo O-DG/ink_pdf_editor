@@ -223,6 +223,10 @@ PROC tab_open
  call tab_leave
  mov r12d,[rip+tab_cur]
  mov [rip+docbuf],r13
+ cmp r13,[rip+cp_src]      # (the copied objects were of the one that lay here)
+ jne 31f
+ mov dword ptr [rip+cp_n],0
+31:
  mov [rip+doccommit],r13
  mov eax,[rip+tab_n]
  mov [rip+tab_cur],eax

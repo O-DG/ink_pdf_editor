@@ -127,11 +127,15 @@ PROC tp_load               # at start
  jbe 5f
  xor eax,eax
 5: mov [rip+hl_style],eax
+ STR rdx,"CapFile"
+ inv reg_getd,+k_app,rdx,0
+ and eax,1
+ mov [rip+shot_file],eax
  STR rdx,"TextSize"
  inv reg_getd,+k_app,rdx,14
- cmp eax,6
+ cmp eax,4
  jl 6f
- cmp eax,96
+ cmp eax,200               # as far as it can be typed
  jle 7f
 6: mov eax,14
 7: mov [rip+textsize],eax
@@ -737,6 +741,10 @@ tp_wpx: .long 0
  SCALE eax,8
  add r13d,eax
 .endm
+.section .rdata,"dr"
+tp_caps: .byte 82,81,83     # the commands of its buttons
+ .p2align 3
+.text
 # tp_layout: the items for tp_tool -> eax = height in pixels
 PROC tp_layout
  mov dword ptr [rip+tp_n],0
@@ -756,7 +764,20 @@ PROC tp_layout
  TPLABEL "가린 곳을 확정"
  TPWORD 414,"확정하여 저장..."
  jmp 8f
-02:
+02: cmp dword ptr [rip+tp_tool],M_CAP
+ jne 03f
+ TPLABEL "끌어서 고른 곳이나 누른 그림을 복사합니다"
+ TPWORD 415,"이 쪽 전체 (Ctrl+Shift+A)"
+ TPWORD 416,"화면에서 영역 고르기 (Ctrl+Shift+C)"
+ TPWORD 417,"화면 전체"
+ TPLABEL "클립보드에 복사하면서"
+ cmp dword ptr [rip+shot_file],0
+ jne 021f
+ TPWORD 418,"PNG 파일로도 저장: 끔"
+ jmp 8f
+021: TPWORD 418,"PNG 파일로도 저장: 켬"
+ jmp 8f
+03:
  cmp dword ptr [rip+tp_tool],M_TEXT
  jne 3f
  TPLABEL "글꼴"
@@ -1470,10 +1491,27 @@ PROC tp_do                 # ecx = id pressed
  LEAVE_
 4: lea eax,[rbx-410]       # the mask tool: look for what is private, make the boxes final
  cmp eax,4
- ja 40f
+ ja 401f
  call tp_close
- mov ecx,ebx
- call mk_action
+ lea ecx,[rbx-410+95]      # (with panes: on the document of the one in use)
+ call bar_cmd
+ LEAVE_
+401: cmp ebx,418           # the capture tool: a file too, or not
+ jne 402f
+ xor dword ptr [rip+shot_file],1
+ STR rdx,"CapFile"
+ inv reg_setd,+k_app,rdx,"dword ptr [rip+shot_file]"
+ call redraw               # (the panes learn it while drawing)
+ mov ecx,M_CAP
+ call tp_open
+ LEAVE_
+402: lea eax,[rbx-415]
+ cmp eax,2
+ ja 40f
+ lea rcx,[rip+tp_caps]
+ movzx ebx,byte ptr [rcx+rax]
+ call tp_close
+ inv bar_cmd,rbx
  LEAVE_
 40: lea eax,[rbx-500]      # text size
  cmp eax,7
@@ -1570,7 +1608,10 @@ PROC tp_do                 # ecx = id pressed
  ja 9f
  mov [rip+hl_style],eax
 8: call tp_save
+ cmp qword ptr [rip+tp_hwnd],0 # (by a key: none to draw; no window would mean every window)
+ je 81f
  inv InvalidateRect,[rip+tp_hwnd],0,0
+81:
  call redraw
 9: LEAVE_
 

@@ -501,7 +501,15 @@ cp_dy: .double 0
 cp_n: .long 0              # the copied objects (stream numbers) and the page they are on
 cp_page: .long 0
 cp_k: .long 0              # pastes so far: each lands a little further on
+cp_seq: .long 0            # the clipboard when they were copied
+cp_pgnum: .long 0          # their page: its object number
 cp_num: .fill MS_MAX,4,0
+cp_len: .fill MS_MAX,4,0
+ .p2align 3
+ .globl cp_src
+cp_src: .quad 0            # the document they are from
+cp_buf: .quad 0            # what draws them, one behind the other
+cp_ptr: .fill MS_MAX,8,0
 cp_new: .fill MS_MAX+1,4,0 # the streams a paste made: the wrapper, then one per object
 .text
 # mods_down: -> eax = 1 while Shift or Ctrl is held
@@ -567,7 +575,7 @@ ms_toggle:
  mov dword ptr [rip+tl_on],0
  ret
 
-# pk_copy (Ctrl+C): the chosen line as text, or the chosen objects kept for a paste
+# pk_copy (Ctrl+C): the chosen line as text, chosen text and pictures, and the chosen objects
 PROC pk_copy
  call tl_valid
  test eax,eax
@@ -576,39 +584,155 @@ PROC pk_copy
  LEAVE_
 2: call cs_valid           # chosen text and pictures: to the clipboard
  test eax,eax
- jz 21f
+ jz 3f
  call cs_copy
-21: cmp dword ptr [rip+ms_n],0
- je 3f
+3: call pk_grab
+ LEAVE_
+# pk_grab: the chosen objects are kept for a paste, with what draws them, so they can be pasted
+#  after they were deleted (Ctrl+X) too. eax = 1 when there were some
+PROC pk_grab
  mov eax,[rip+docgen]
+ cmp dword ptr [rip+ms_n],0
+ je 2f
  cmp eax,[rip+ms_gen]
  jne 9f
- mov ecx,[rip+ms_n]
- mov [rip+cp_n],ecx
- mov eax,[rip+ms_page]
- mov [rip+cp_page],eax
- lea rsi,[rip+ms_num]
- lea rdi,[rip+cp_num]
- rep movsd
- mov dword ptr [rip+cp_k],0
- LEAVE_
-3: mov eax,[rip+ob_sel]
+ mov esi,[rip+ms_n]
+ mov ebx,[rip+ms_page]
+ lea rdx,[rip+ms_num]
+ jmp 3f
+2: cmp dword ptr [rip+ob_sel],0
+ jl 9f
+ mov ebx,[rip+ob_selpg]
+ test ebx,ebx
+ js 9f
+ mov esi,1
+ lea rdx,[rip+ob_selnum]
+3: mov dword ptr [rip+cp_n],0
+ xor ecx,ecx
+4: mov eax,[rdx+rcx*4]
+ lea r8,[rip+cp_num]
+ mov [r8+rcx*4],eax
+ inc ecx
+ cmp ecx,esi
+ jb 4b
+ mov [rip+cp_new],esi       # (how many, for the function below)
+ inv need_page,rbx
  test eax,eax
- js 9f
- mov ecx,[rip+ob_selpg]
- test ecx,ecx
- js 9f
- mov [rip+cp_page],ecx
- mov eax,[rip+ob_selnum]
- mov [rip+cp_num],eax
- mov dword ptr [rip+cp_n],1
+ jz 9f
+ mov rcx,[rip+cp_buf]
+ mov qword ptr [rip+cp_buf],0
+ call vfree
+ lea rax,[rip+pk_grab_g]
+ call guard
+ test eax,eax
+ jz 9f
+ mov [rip+cp_n],esi
+ mov [rip+cp_page],ebx
+ mov eax,[rip+pg_num]
+ mov [rip+cp_pgnum],eax
+ mov rax,[rip+docbuf]
+ mov [rip+cp_src],rax
  mov dword ptr [rip+cp_k],0
+ call GetClipboardSequenceNumber # a picture that comes there later is what Ctrl+V means then
+ mov [rip+cp_seq],eax
+ mov eax,1
+ LEAVE_
+9: xor eax,eax
+ LEAVE_
+# pk_grab_g (guarded): the streams of cp_num -> cp_buf. eax = 1
+PROC pk_grab_g
+ xor ebx,ebx
+ xor r12d,r12d             # bytes
+1: call .Lpg_get
+ lea r12,[r12+rdx+16]
+ inc ebx
+ cmp ebx,[rip+cp_new]
+ jb 1b
+ inv VirtualAlloc,0,r12,0x3000,4
+ test rax,rax
+ jz 9f
+ mov [rip+cp_buf],rax
+ mov r13,rax
+ xor ebx,ebx
+2: call .Lpg_get
+ lea rcx,[rip+cp_ptr]
+ mov [rcx+rbx*8],r13
+ lea rcx,[rip+cp_len]
+ mov [rcx+rbx*4],edx
+ mov rsi,rax
+ mov rdi,r13
+ mov ecx,edx
+ rep movsb
+ lea r13,[rdi+16]          # (zeros between them)
+ inc ebx
+ cmp ebx,[rip+cp_new]
+ jb 2b
+ mov eax,1
+ LEAVE_
+9: THROW E_STRUCT
+.Lpg_get:                  # object ebx of cp_num -> rax = its data, rdx = length
+ sub rsp,40
+ lea rdx,[rip+cp_num]
+ mov eax,[rdx+rbx*4]
+ shl rax,4
+ add rax,[rip+objtab]
+ mov rcx,[rax]
+ test rcx,rcx
+ jz 9b
+ call decode
+ add rsp,40
+ ret
+
+# pk_cut (Ctrl+X): copied, and the objects go
+PROC pk_cut
+ call pk_copy
+ call pk_grab
+ test eax,eax
+ jz 9f
+ inv command,59
+9: LEAVE_
+# pk_dup (Ctrl+D): the chosen objects once more beside them
+PROC pk_dup
+ call pk_grab
+ test eax,eax
+ jz 9f
+ call pk_pasteob
 9: LEAVE_
 
-# pk_paste (Ctrl+V): the copied objects again on their page, a little to the side
+# pk_paste (Ctrl+V): the copied objects, or a picture that came to the clipboard after them
 PROC pk_paste
  cmp dword ptr [rip+cp_n],0
+ je 2f
+ mov rax,[rip+docbuf]
+ cmp rax,[rip+cp_src]
+ jne 2f
+ call GetClipboardSequenceNumber
+ cmp eax,[rip+cp_seq]
+ je 3f
+2: call shot_paste
+ test eax,eax
+ jnz 9f
+ cmp dword ptr [rip+cp_n],0
  je 9f
+ mov rax,[rip+docbuf]      # copied in another document
+ cmp rax,[rip+cp_src]
+ jne 4f
+3: call pk_pasteob
+9: LEAVE_
+4: STR rcx,"개체는 복사한 쪽에만 붙여넣을 수 있습니다."
+ inv toast,rcx,0,0
+ LEAVE_
+# pk_pasteob: the copied objects again on their page, a little to the side
+PROC pk_pasteob
+ mov ecx,[rip+cp_page]     # still the page they were on? (pages can be moved and deleted)
+ cmp ecx,[rip+npages]
+ jae 8f
+ call need_page
+ test eax,eax
+ jz 9f
+ mov eax,[rip+pg_num]
+ cmp eax,[rip+cp_pgnum]
+ jne 8f
  inc dword ptr [rip+cp_k]
  mov eax,[rip+cp_k]
  imul eax,eax,14
@@ -617,14 +741,12 @@ PROC pk_paste
  xorpd xmm1,xmm1
  subsd xmm1,xmm0
  movsd [rip+cp_dy],xmm1
- inv need_page,"dword ptr [rip+cp_page]"
- test eax,eax
- jz 9f
  lea rax,[rip+ed_paste]
  call do_edit
  test eax,eax
  jz 9f
  mov dword ptr [rip+tl_on],0
+ mov dword ptr [rip+cs_n],0
  mov ecx,[rip+cp_page]
  cmp dword ptr [rip+cp_n],1
  jne 5f
@@ -634,7 +756,7 @@ PROC pk_paste
  mov dword ptr [rip+ob_sel],-1
  mov dword ptr [rip+ms_n],0
  call ob_fresh
- jmp 8f
+ jmp 7f
 5: mov [rip+ms_page],ecx   # several: all of them are chosen
  mov eax,[rip+docgen]
  mov [rip+ms_gen],eax
@@ -646,8 +768,11 @@ PROC pk_paste
  mov dword ptr [rip+ob_sel],-1
  mov dword ptr [rip+ob_selpg],-1
  inv ob_ensure,"dword ptr [rip+cp_page]"
-8: call redraw
+7: call redraw
 9: LEAVE_
+8: STR rcx,"개체는 복사한 쪽에만 붙여넣을 수 있습니다."
+ inv toast,rcx,0,0
+ LEAVE_
 
 # ed_paste (from do_edit): a stream for each copied object, its drawing again behind a
 #  translation. The page gets all of them in one go
@@ -727,17 +852,11 @@ PROC ed_paste
  movsd xmm0,[rip+cp_dy]
  call wnum
  WS "cm\n"
- lea rdx,[rip+cp_num]
- mov eax,[rdx+r12*4]
- shl rax,4
- add rax,[rip+objtab]
- mov rcx,[rax]
- test rcx,rcx
- jnz 84f
- THROW E_STRUCT
-84: inv decode,rcx
- mov r13,rax
- lea r14,[rax+rdx]
+ lea rdx,[rip+cp_ptr]
+ mov r13,[rdx+r12*8]
+ lea rdx,[rip+cp_len]
+ mov r14d,[rdx+r12*4]
+ add r14,r13
  mov rsi,r13
 85: call lex               # behind "Q .. Q q"
  cmp eax,T_KEY
@@ -1060,41 +1179,13 @@ PROC cs_click
  lea rdx,[rip+grpbox]
  call cs_toggle
  jmp 7f
-4: xor ecx,ecx             # a picture: the smallest one that has the point
- xor esi,esi
- movsd xmm5,[rip+c_big]
-5: cmp ecx,[rip+nimg]
- jae 55f
- mov eax,ecx
- shl eax,5
- lea rdx,[rip+imglist]
- add rdx,rax
- movsd xmm0,[rip+mk_px]
- ucomisd xmm0,[rdx]
- jb 52f
- ucomisd xmm0,[rdx+16]
- ja 52f
+4: movsd xmm0,[rip+mk_px]  # a picture
  movsd xmm1,[rip+mk_py]
- ucomisd xmm1,[rdx+8]
- jb 52f
- ucomisd xmm1,[rdx+24]
- ja 52f
- movsd xmm0,[rdx+16]
- subsd xmm0,[rdx]
- movsd xmm1,[rdx+24]
- subsd xmm1,[rdx+8]
- mulsd xmm0,xmm1
- ucomisd xmm0,xmm5
- jae 52f
- movapd xmm5,xmm0
- lea rsi,[rdx+1]
-52: inc ecx
- jmp 5b
-55: test rsi,rsi
+ call img_at
+ test rax,rax
  jz 8f
- dec rsi
  mov ecx,ebx
- mov rdx,rsi
+ mov rdx,rax
  call cs_toggle
 7: mov dword ptr [rip+tl_on],0
  mov dword ptr [rip+ob_sel],-1
@@ -1103,158 +1194,6 @@ PROC cs_click
  mov eax,1
  LEAVE_
 8: xor eax,eax
- LEAVE_
-
-# cs_bitmap: -> rax = a picture (CF_DIB, in global memory) of the chosen rectangles as the
-#  window shows them, or 0
-PROC cs_bitmap,128
- LOC _r,0
- LOC _bmi,16
- LOC _bits,56
- LOC _ob1,64
- LOC _ob2,72
- LOC _w,80
- LOC _h,84
- LOC _rcf,88
- LOC _m2,104
- LOC _sz,112
- mov dword ptr [rbp+_r],0x7FFFFFFF
- mov dword ptr [rbp+_r+4],0x7FFFFFFF
- mov dword ptr [rbp+_r+8],-0x7FFFFFFF
- mov dword ptr [rbp+_r+12],-0x7FFFFFFF
- xor esi,esi
-1: cmp esi,[rip+cs_n]
- jae 2f
- xor r13d,r13d
-11: mov eax,esi
- shl eax,5
- lea rdi,[rip+cs_r]
- add rdi,rax
- movsd xmm0,[rdi+r13]
- movsd xmm1,[rdi+r13+8]
- mov ebx,[rip+cs_page]
- call user2client
- cmp eax,[rbp+_r]
- jge 12f
- mov [rbp+_r],eax
-12: cmp eax,[rbp+_r+8]
- jle 13f
- mov [rbp+_r+8],eax
-13: cmp edx,[rbp+_r+4]
- jge 14f
- mov [rbp+_r+4],edx
-14: cmp edx,[rbp+_r+12]
- jle 15f
- mov [rbp+_r+12],edx
-15: add r13d,16
- cmp r13d,32
- jb 11b
- inc esi
- jmp 1b
-2: mov eax,[rbp+_r]        # only what the window shows
- test eax,eax
- jns 21f
- xor eax,eax
- mov [rbp+_r],eax
-21: mov eax,[rbp+_r+4]
- cmp eax,[rip+tbh]
- jge 22f
- mov eax,[rip+tbh]
- mov [rbp+_r+4],eax
-22: mov eax,[rip+clientw]
- cmp [rbp+_r+8],eax
- jle 23f
- mov [rbp+_r+8],eax
-23: mov eax,[rip+clienth]
- cmp [rbp+_r+12],eax
- jle 24f
- mov [rbp+_r+12],eax
-24: mov eax,[rbp+_r+8]
- sub eax,[rbp+_r]
- jle 90f
- mov [rbp+_w],eax
- mov eax,[rbp+_r+12]
- sub eax,[rbp+_r+4]
- jle 90f
- mov [rbp+_h],eax
- xor ebx,ebx               # the result
- xor r15d,r15d
- mov qword ptr [rbp+_m2],0
- inv GetDC,[rip+hwnd]
- mov r12,rax
- inv CreateCompatibleDC,r12
- mov r13,rax
- inv CreateCompatibleBitmap,r12,"dword ptr [rip+clientw]","dword ptr [rip+clienth]"
- mov r14,rax
- inv SelectObject,r13,r14
- mov [rbp+_ob1],rax
- xor eax,eax
- mov [rbp+_rcf],rax
- mov eax,[rip+clientw]
- mov [rbp+_rcf+8],eax
- mov eax,[rip+clienth]
- mov [rbp+_rcf+12],eax
- inv fill,r13,_rcf,0xEBE7E4
- inv SetBkMode,r13,1
- inv EnterCriticalSection,+g_lock
- inv paint_pages,r13
- inv LeaveCriticalSection,+g_lock
- xorps xmm0,xmm0
- movups [rbp+_bmi],xmm0
- movups [rbp+_bmi+16],xmm0
- mov qword ptr [rbp+_bmi+32],0
- mov dword ptr [rbp+_bmi],40
- mov eax,[rbp+_w]
- mov [rbp+_bmi+4],eax
- mov eax,[rbp+_h]
- mov [rbp+_bmi+8],eax
- mov word ptr [rbp+_bmi+12],1
- mov word ptr [rbp+_bmi+14],24
- inv CreateDIBSection,r12,_bmi,0,_bits,0,0
- mov r15,rax
- test rax,rax
- jz 80f
- inv CreateCompatibleDC,r12
- mov [rbp+_m2],rax
- inv SelectObject,rax,r15
- mov [rbp+_ob2],rax
- inv BitBlt,[rbp+_m2],0,0,"dword ptr [rbp+_w]","dword ptr [rbp+_h]",r13,"dword ptr [rbp+_r]","dword ptr [rbp+_r+4]",0xCC0020
- inv GdiFlush
- mov eax,[rbp+_w]
- lea eax,[rax+rax*2+3]
- and eax,-4
- imul eax,[rbp+_h]
- mov [rbp+_sz],eax
- lea edx,[rax+40]
- inv GlobalAlloc,2,rdx
- mov rbx,rax
- test rax,rax
- jz 80f
- inv GlobalLock,rbx
- mov rdi,rax
- mov eax,[rbp+_sz]
- mov [rbp+_bmi+20],eax
- lea rsi,[rbp+_bmi]
- mov ecx,5
- rep movsq
- mov rsi,[rbp+_bits]
- mov ecx,[rbp+_sz]
- rep movsb
- inv GlobalUnlock,rbx
-80: cmp qword ptr [rbp+_m2],0
- je 81f
- inv SelectObject,[rbp+_m2],[rbp+_ob2]
- inv DeleteDC,[rbp+_m2]
-81: test r15,r15
- jz 82f
- inv DeleteObject,r15
-82: inv SelectObject,r13,[rbp+_ob1]
- inv DeleteObject,r14
- inv DeleteDC,r13
- inv ReleaseDC,[rip+hwnd],r12
- mov rax,rbx
- LEAVE_
-90: xor eax,eax
  LEAVE_
 
 # cs_copy: the text of the chosen rectangles, in reading order, and a picture of them when

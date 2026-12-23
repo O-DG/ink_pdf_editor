@@ -989,7 +989,9 @@ pn_tpack:                  # the tools -> pn_tnow (18 numbers, the installed fon
  mov [rdx+60],eax
  mov eax,[rip+pen_sz]
  mov [rdx+64],eax
- mov eax,[rip+hl_style]
+ mov eax,[rip+shot_file]   # (with whether a capture goes to a file too)
+ shl eax,8
+ or eax,[rip+hl_style]
  mov [rdx+68],eax
 
  .irp o,0,16,32,48
@@ -1178,8 +1180,10 @@ PROC pn_copy
  mov [rip+tx_font],eax
  mov eax,[rdx+64]
  mov [rip+pen_sz],eax
- mov eax,[rdx+68]
+ movzx eax,byte ptr [rdx+68]
  mov [rip+hl_style],eax
+ movzx eax,byte ptr [rdx+69]
+ mov [rip+shot_file],eax
  .irp o,0,16,32,48
  movups xmm0,[rdx+72+\o]
  movups [rip+tx_fname+\o],xmm0
@@ -1283,4 +1287,4 @@ PROC bar_cmd
  LEAVE_
 8: inv command,rbx
  LEAVE_
-pn_fwd: .byte 1,2,3,20,21,30,31,32,35,47,48,49,60,61,0
+pn_fwd: .byte 1,2,3,20,21,30,31,32,33,35,47,48,49,60,61,81,82,83,95,96,97,98,99,0

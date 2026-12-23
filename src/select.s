@@ -1692,6 +1692,10 @@ PROC ctx_menu,96
  jmp 45f
 43: MITEM CM_DEL,"형광펜 지우기\tDel"
 45: MSEP
+ MITEM 84,"잘라내기(&X)\tCtrl+X"
+ MITEM 78,"복사(&C)\tCtrl+C"
+ MITEM 85,"복제(&U)\tCtrl+D"
+ MSEP
  mov eax,[rbp+_ob]         # its size, in millimetres
  call ob_rec
  movsd xmm0,[rax+OB_PX1]
@@ -1713,18 +1717,23 @@ PROC ctx_menu,96
  je 55f
  MITEM CM_EDIT,"이 줄 고치기(&E)"
  MSEP
-55: MITEM CM_ADDTX,"여기에 글 쓰기(&T)"
+55: MITEM 79,"붙여넣기(&V)\tCtrl+V"
+ MITEM CM_ADDTX,"여기에 글 쓰기(&T)"
  MITEM CM_ADDST,"여기에 도장 찍기(&S)"
  MSEP
- MITEM CM_ROTL,"이 쪽 왼쪽으로 돌리기(&L)"
- MITEM CM_ROTR,"이 쪽 오른쪽으로 돌리기(&R)"
- MITEM CM_PDEL,"이 쪽 지우기(&D)"
+ MITEM CM_ROTL,"이 쪽 왼쪽으로 돌리기(&L)\tCtrl+Shift+R"
+ MITEM CM_ROTR,"이 쪽 오른쪽으로 돌리기(&R)\tCtrl+R"
+ MITEM CM_PDEL,"이 쪽 지우기(&D)\tCtrl+Del"
  MSEP
  MITEM 31,"확대\tCtrl++"
  MITEM 30,"축소\tCtrl+-"
  MITEM 32,"창에 맞춤\tCtrl+0"
+ MITEM 33,"너비 맞춤\t2"
  MITEM 35,"전체보기\tG"
  MITEM 73,"찾기(&F)...\tCtrl+F"
+ MITEM 89,"쪽 번호로 이동(&G)...\tCtrl+G"
+ MITEM 82,"이 쪽을 그림으로 복사(&C)\tCtrl+Shift+A"
+ MITEM 93,"단축키 보기(&H)\tF1"
  xor esi,esi               # checked while it shows
  cmp dword ptr [rip+viewx],0
  setne sil
