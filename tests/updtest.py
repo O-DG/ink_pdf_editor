@@ -74,8 +74,8 @@ try:
         seen.append(peek(a,'uc_shown'));got.append(peek(a,'upd_got'))
         if not mid and seen[-1]>550: pic(a,'load');mid=1
         time.sleep(.01)
-    ok(until(a,5),'done: start again?');pic(a,'done')
-    ok(seen==sorted(seen) and len(set(seen))>15 and max(seen)==1000,'the bar runs from start to end (%d steps)'%len(set(seen)))
+    ok(until(a,5),'done: start again?');seen.append(peek(a,'uc_shown'));pic(a,'done')   # full for one tick only: a look may come too late, the value stays
+    ok(seen==sorted(seen) and len(set(seen))>15 and seen[-1]==1000,'the bar runs from start to end (%d steps)'%len(set(seen)))
     ok(peek(a,'upd_total')==len(new) and max(got)==len(new),'by the bytes that came')
     ok(open(EXE,'rb').read()==new,'the program is replaced')
     press(a,2);a.cmd(70);ok(state(a)==5,'later: the button asks again')
