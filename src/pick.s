@@ -124,6 +124,17 @@ PROC tl_edit,16
 8: xor eax,eax
 9: LEAVE_
 
+# clip_open: -> eax = 1. Another program (the clipboard history) may hold it for a moment
+PROC clip_open
+ mov ebx,25
+2: inv OpenClipboard,[rip+hwnd]
+ test eax,eax
+ jnz 3f
+ dec ebx
+ jz 3f
+ inv Sleep,20
+ jmp 2b
+3: LEAVE_
 # tl_copy (Ctrl+C): the chosen line to the clipboard
 PROC tl_copy
  call tl_valid
@@ -142,7 +153,7 @@ PROC tl_copy
  rep movsw
  mov word ptr [rdi],0
  inv GlobalUnlock,r12
- inv OpenClipboard,[rip+hwnd]
+ call clip_open
  test eax,eax
  jz 8f
  inv EmptyClipboard
@@ -1335,7 +1346,7 @@ PROC cs_copy
 83: mov rax,rbx
  or rax,r13
  jz 9f
- inv OpenClipboard,[rip+hwnd]
+ call clip_open
  test eax,eax
  jz 88f
  inv EmptyClipboard

@@ -396,7 +396,7 @@ PROC shot_out
  test rax,rax
  jz 8f
  mov rbx,rax
- inv OpenClipboard,[rip+hwnd]
+ call clip_open
  test eax,eax
  jz 7f
  inv EmptyClipboard
@@ -982,7 +982,7 @@ PROC shot_paste,160
  test eax,eax
  jz 90f
  call shot_drop
- inv OpenClipboard,[rip+hwnd]
+ call clip_open
  test eax,eax
  jz 80f
  inv GetClipboardData,2

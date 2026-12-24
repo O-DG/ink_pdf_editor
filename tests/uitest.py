@@ -1551,6 +1551,7 @@ def test_keys():
         chord(a,0x44,CT,t=1);hov();ok(peek(a,'ob_n')==3,'Ctrl+D doubles it')
         a.cmd(9);a.click(420+X,263);keys(a,S);a.click(420+X,303);keys(a);ok(peek(a,'cs_n')==2,'Shift+click adds a line of text (%d)'%peek(a,'cs_n'))
         chord(a,0x43,CT,t=1);t=clip_text() or '';ok('Mail:' in t and 'Not:' in t and '\r\n' in t,'Ctrl+C copies both lines (%r)'%t)
+        clip_set('');clip_open();chord(a,0x43,CT,t=.15);u.CloseClipboard();time.sleep(.6);t=clip_text() or '';ok('Mail:' in t and 'Not:' in t,'Ctrl+C while another program holds the clipboard for a moment (%r)'%t[:20])
         a.cmd(9);chord(a,0x47,CT,t=.1)
         for _ in range(30):
             d=a.dialog()
