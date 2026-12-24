@@ -97,6 +97,7 @@ PROC ob_parse,0x140
  mov [rbp+_img],eax
  mov dword ptr [rbp+_col],-1
  mov [rbp+_q],eax
+ mov [rbp+_d],eax
  mov rax,0x3FF0000000000000
  mov [rbp+_lw],rax
  xorpd xmm0,xmm0

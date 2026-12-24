@@ -466,7 +466,8 @@ lexreg:                    # scan regular characters; rcx = count from rdx
  mov eax,T_NUM
  ret
 
-# skipval: rsi at a value -> rsi behind it (nested containers, "n g R"); eax=0 on EOF
+# skipval: rsi at a value -> rsi behind it (nested containers, "n g R"); eax=0 on EOF, or when
+#          the object ends (another begins) inside a container that was never closed
 skipval:
  call lex
  cmp eax,T_LBR
@@ -488,7 +489,25 @@ skipval:
  cmp eax,T_RBR
  je 7f
  cmp eax,T_EDICT
+ je 7f
+ cmp eax,T_KEY
  jne 3b
+ mov eax,[rdx]
+ cmp rcx,6
+ je 9f
+ cmp rcx,3
+ jne 3b
+ and eax,0xFFFFFF
+ cmp eax,0x6A626F          # "obj"
+ jne 3b
+ jmp 12f
+9: cmp eax,0x6F646E65      # "endo" "bj"
+ jne 3b
+ cmp word ptr [rdx+4],0x6A62
+ jne 3b
+12: xor eax,eax
+ pop rbx
+ ret
 7: dec ebx
  jnz 3b
 4: pop rbx
@@ -538,7 +557,7 @@ isref:
  xor eax,eax
  ret
 # resolve: rax = value pointer (or 0) -> rax = pointer to the direct value or 0.
-# [resnum] = object number of the last hop, 0 when the value was direct
+# [resnum] = object number of the last hop, 0 when the value was direct or is missing
 resolve:
  mov dword ptr [rip+resnum],0
  test rax,rax
@@ -563,6 +582,7 @@ resolve:
  dec edi
  jnz 2b
 3: xor eax,eax
+ mov [rip+resnum],eax      # (the number of a missing object may lie beyond every table)
  pop rdi
  pop rsi
  ret
@@ -771,7 +791,9 @@ strm:
  ret
 
 # decode: rcx = stream dict -> rax = decoded data (sentinel terminated), rdx = length
-PROC decode
+PROC decode,16
+ LOC _fi,0                 # which filter of the list
+ LOC _parm,8               # /DecodeParms: a dictionary, or one for each filter
  mov rax,rcx
  call resolve
  mov r12,rax
@@ -782,16 +804,11 @@ PROC decode
 2: mov rsi,rdx             # current data
  mov rdi,rcx               # current length
  xor r13d,r13d             # r13 = data already lives in the arena
+ mov dword ptr [rbp+_fi],r13d
  mov rax,r12
  DGETR DecodeParms
- test rax,rax
- jz 3f
- DGET Predictor
- call getnum
- cmp r8,1
- jle 3f
- THROW E_FILTER
-3: mov rax,r12
+ mov [rbp+_parm],rax
+ mov rax,r12
  DGETR Filter
  test rax,rax
  jz .Ldc_done
@@ -804,12 +821,19 @@ PROC decode
 4: call lex
  cmp eax,T_NAME
  jne 7f
-5: lea r8,[rip+k_FlateDecode]
+5:
+ lea r8,[rip+k_FlateDecode]
  call nameq
  je .Ldc_fl
  lea r8,[rip+k_Fl]
  call nameq
  je .Ldc_fl
+ lea r8,[rip+k_LZWDecode]
+ call nameq
+ je .Ldc_lz
+ lea r8,[rip+k_LZW]
+ call nameq
+ je .Ldc_lz
  lea r8,[rip+k_ASCII85Decode]
  call nameq
  je .Ldc_85
@@ -819,18 +843,47 @@ PROC decode
  lea r8,[rip+k_ASCIIHexDecode]
  call nameq
  je .Ldc_hx
+ lea r8,[rip+k_AHx]
+ call nameq
+ je .Ldc_hx
+ lea r8,[rip+k_RunLengthDecode]
+ call nameq
+ je .Ldc_rl
+ lea r8,[rip+k_RL]
+ call nameq
+ je .Ldc_rl
  THROW E_FILTER
-.Ldc_fl:
- inv inflate,r14,rdi
- jmp 6f
 .Ldc_85:
  inv a85,r14,rdi
  jmp 6f
 .Ldc_hx:
  inv ahx,r14,rdi
+ jmp 6f
+.Ldc_rl:
+ inv unrl,r14,rdi
+ jmp 6f
+.Ldc_fl:
+ inv inflate,r14,rdi
+ mov r14,rax
+ mov rdi,rdx
+ call .Ldc_parm
+ jmp 55f
+.Ldc_lz:
+ call .Ldc_parm
+ DGET EarlyChange
+ call getnum
+ test eax,eax
+ jnz 51f
+ mov r8d,1
+51: inv unlzw,r14,rdi,r8
+ mov r14,rax
+ mov rdi,rdx
+ mov rax,rbx
+55: inv unpred,r14,rdi,rax
 6: mov r14,rax
  mov rdi,rdx
  mov r13d,1
+ inc dword ptr [rbp+_fi]
  cmp r15d,T_LBR
  je 4b
 7: mov rsi,r14
@@ -852,6 +905,345 @@ PROC decode
  mov rax,rsi
  mov rdx,rdi
  LEAVE_
+.Ldc_parm:                 # -> rax = rbx = the parameters of the current filter, or 0
+ push rsi
+ push rsi
+ mov rsi,[rbp+_parm]
+ test rsi,rsi
+ jz .Ldc_pno
+ call skipws
+ cmp al,'['
+ jne .Ldc_pok
+ inc rsi
+ mov ebx,[rbp+_fi]
+.Ldc_pskip:
+ call skipws
+ cmp al,']'
+ je .Ldc_pno
+ dec ebx
+ js .Ldc_pok
+ call skipval
+ test eax,eax
+ jnz .Ldc_pskip
+.Ldc_pno:
+ xor esi,esi
+.Ldc_pok:
+ mov rax,rsi
+ call resolve
+ mov rbx,rax
+ pop rsi
+ pop rsi
+ ret
+
+# room for \n more bytes at rdi, the end of the output that grows in arena r14
+.macro ROOM n
+ lea rax,[rdi+\n]
+ cmp rax,[r14+16]
+ jb .Lrm\@
+ mov [r14+8],rdi
+ inv arena_ensure,r14,0x100000
+.Lrm\@:
+.endm
+grown:                     # rbx = start, rdi = end of that output -> rax, rdx; the arena goes on behind it
+ mov rax,rbx
+ mov rdx,rdi
+ sub rdx,rax
+ lea rcx,[rdi+31]
+ and rcx,-16
+ mov [r14+8],rcx
+ ret
+PROC unrl                  # RunLengthDecode: rcx src, rdx len -> rax, rdx
+ mov rsi,rcx
+ lea r12,[rcx+rdx]
+ mov r14,[rip+curarena]
+ mov rdi,[r14+8]
+ mov rbx,rdi
+2: ROOM 0x200
+ cmp rsi,r12
+ jae 5f
+ movzx ecx,byte ptr [rsi]
+ inc rsi
+ cmp ecx,128
+ je 5f
+ ja 3f
+ inc ecx                   # that many bytes as they are
+ mov rax,r12
+ sub rax,rsi
+ cmp rcx,rax
+ cmova rcx,rax
+ rep movsb
+ jmp 2b
+3: cmp rsi,r12             # one byte many times
+ jae 5f
+ mov al,[rsi]
+ inc rsi
+ neg ecx
+ add ecx,257
+ rep stosb
+ jmp 2b
+5: call grown
+ LEAVE_
+# unlzw: rcx src, rdx len, r8d = /EarlyChange -> rax, rdx. Entry n of the table (in tlit) is
+#  {where it was written first, length}: the text of a new code is the one of the code before
+#  and the byte that follows it in the output
+PROC unlzw,32
+ LOC _early,0
+ LOC _len,8
+ LOC _word,16
+ LOC _have,24
+ mov rsi,rcx
+ lea r12,[rcx+rdx]
+ mov [rbp+_early],r8d
+ mov r14,[rip+curarena]
+ mov rdi,[r14+8]
+ mov rbx,rdi
+ xor r10d,r10d             # bits read
+ xor r11d,r11d             # how many are left
+.Llz_clear:
+ mov r15d,9                # width of a code
+ mov r13d,258              # next free code
+ xor r9d,r9d               # length of the text before, 0 = none
+.Llz_next:
+ mov [rbp+_len],r9
+ mov [rbp+_word],r10
+ mov [rbp+_have],r11
+ ROOM 0x1400
+ mov r9,[rbp+_len]
+ mov r10,[rbp+_word]
+ mov r11,[rbp+_have]
+2: cmp r11d,r15d
+ jae 3f
+ cmp rsi,r12
+ jae .Llz_end
+ shl r10d,8
+ movzx eax,byte ptr [rsi]
+ inc rsi
+ or r10d,eax
+ add r11d,8
+ jmp 2b
+3: mov ecx,r11d
+ sub ecx,r15d
+ mov r11d,ecx
+ mov eax,r10d
+ shr eax,cl
+ mov ecx,r15d
+ mov edx,1
+ shl edx,cl
+ dec edx
+ and eax,edx
+ cmp eax,256
+ je .Llz_clear
+ cmp eax,257
+ je .Llz_end
+ lea r8,[rip+tlit]
+ test r9d,r9d
+ jz 4f
+ cmp r13d,4096
+ jae 4f
+ mov ecx,r13d              # a new code
+ shl ecx,4
+ mov rdx,rdi
+ sub rdx,r9
+ mov [r8+rcx],rdx
+ inc r9d
+ mov [r8+rcx+8],r9d
+ inc r13d
+4: mov rdx,rdi             # rdx = where this text begins
+ cmp eax,256
+ jae 5f
+ mov [rdi],al
+ inc rdi
+ jmp 6f
+5: cmp eax,r13d
+ jae .Llz_end
+ shl eax,4
+ mov ecx,[r8+rax+8]
+ push rsi
+ mov rsi,[r8+rax]
+ rep movsb
+ pop rsi
+6: mov r9,rdi
+ sub r9,rdx
+ mov eax,r13d
+ add eax,[rbp+_early]
+ mov r15d,9
+ .irp n,512,1024,2048
+ cmp eax,\n
+ sbb r15d,-1
+ .endr
+ jmp .Llz_next
+.Llz_end:
+ call grown
+ LEAVE_
+# unpred: rcx = data (changed in place), rdx = length, r8 = parameters or 0 -> rax, rdx
+PROC unpred,32
+ LOC _colors,0
+ LOC _bits,8
+ LOC _cols,16
+ mov rbx,rcx
+ mov r12,rdx
+ mov r13,r8
+ mov rax,r8
+ DGET Predictor
+ call getnum
+ cmp r8,1
+ jle .Lup_same
+ mov r15,r8
+ mov rax,r13
+ DGET Colors
+ mov ecx,1
+ mov edx,64
+ call .Lup_num
+ mov [rbp+_colors],rax
+ mov rax,r13
+ DGET BitsPerComponent
+ mov ecx,8
+ mov edx,16
+ call .Lup_num
+ mov [rbp+_bits],rax
+ mov rax,r13
+ DGET Columns
+ mov ecx,1
+ mov edx,0x4000000
+ call .Lup_num
+ mov [rbp+_cols],rax
+ mov rax,[rbp+_colors]
+ imul rax,[rbp+_bits]
+ lea r14,[rax+7]
+ shr r14,3                 # r14 = bytes of a pixel, at least one
+ imul rax,[rbp+_cols]
+ add rax,7
+ shr rax,3
+ mov r11,rax               # r11 = bytes of a row
+ cmp r15,2
+ je .Lup_tiff
+ cmp r15,10
+ jb .Lup_bad
+ mov rsi,rbx               # PNG: a byte in front of each row says how it was made
+ lea r12,[rbx+r12]
+ mov rdi,rbx
+ xor r15d,r15d             # the row above, 0 = none
+.Lup_row:
+ mov r10,r12
+ sub r10,rsi
+ dec r10
+ jle .Lup_end
+ cmp r10,r11
+ cmova r10,r11             # bytes in this one
+ movzx r9d,byte ptr [rsi]
+ inc rsi
+ xor r8d,r8d
+2: xor eax,eax             # left, above, left of that
+ xor ecx,ecx
+ xor edx,edx
+ test r15,r15
+ jz 3f
+ movzx ecx,byte ptr [r15+r8]
+3: cmp r8,r14
+ jb 4f
+ mov r13,r8
+ sub r13,r14
+ movzx eax,byte ptr [rdi+r13]
+ test r15,r15
+ jz 4f
+ movzx edx,byte ptr [r15+r13]
+4: cmp r9d,1
+ je 6f
+ cmp r9d,2
+ je 5f
+ cmp r9d,3
+ je 7f
+ cmp r9d,4
+ je 8f
+ xor eax,eax
+ jmp 6f
+5: mov eax,ecx
+ jmp 6f
+7: add eax,ecx
+ shr eax,1
+ jmp 6f
+8: call .Lup_paeth
+6: add al,[rsi+r8]
+ mov [rdi+r8],al
+ inc r8
+ cmp r8,r10
+ jb 2b
+ mov r15,rdi
+ add rsi,r10
+ add rdi,r10
+ jmp .Lup_row
+.Lup_end:
+ mov rax,rbx
+ mov rdx,rdi
+ sub rdx,rbx
+ LEAVE_
+.Lup_paeth:                # al, cl, dl -> eax = the one nearest to a + b - c
+ push rbx
+ push rsi
+ mov ebx,ecx               # |b - c|
+ sub ebx,edx
+ mov esi,eax               # |a - c|
+ sub esi,edx
+ lea r13d,[rbx+rsi]        # |a + b - 2c|
+ .irp r,ebx,esi,r13d
+ push rax
+ mov eax,\r
+ neg eax
+ cmovns \r,eax
+ pop rax
+ .endr
+ cmp ebx,esi
+ ja .Lup_notleft
+ cmp ebx,r13d
+ jbe .Lup_pret
+.Lup_notleft:
+ mov eax,ecx
+ cmp esi,r13d
+ jbe .Lup_pret
+ mov eax,edx
+.Lup_pret:
+ pop rsi
+ pop rbx
+ ret
+.Lup_tiff:                 # each sample is the difference to the pixel on the left
+ cmp dword ptr [rbp+_bits],8
+ jne .Lup_bad
+ mov rsi,rbx
+ lea rdi,[rbx+r12]
+2: mov rcx,r14
+3: cmp rcx,r11
+ jae 4f
+ lea rdx,[rsi+rcx]
+ cmp rdx,rdi
+ jae .Lup_same
+ mov rax,rdx
+ sub rax,r14
+ mov al,[rax]
+ add [rdx],al
+ inc rcx
+ jmp 3b
+4: add rsi,r11
+ cmp rsi,rdi
+ jb 2b
+.Lup_same:
+ mov rax,rbx
+ mov rdx,r12
+ LEAVE_
+.Lup_bad:
+ THROW E_FILTER
+.Lup_num:                  # rax = value or 0, ecx = what counts without one, edx = the most -> rax
+ push rcx
+ push rdx
+ call getnum
+ pop rdx
+ pop rcx
+ test eax,eax
+ cmovz r8,rcx
+ dec r8
+ cmp r8,rdx
+ jae .Lup_bad
+ lea rax,[r8+1]
+ ret
 
 PROC a85                   # rcx src, rdx len -> rax, rdx
  mov rsi,rcx
@@ -1294,7 +1686,7 @@ PROC huff,0x80             # rcx lengths, edx count, r8 table[32768] of word
 PROC doc_index,32
  LOC _nos,0
  LOC _val,8
- LOC _num,16
+ LOC _left,16              # how much may be read twice (values that never end)
  LOC _ofs,24
  mov ecx,[rip+objmax]      # forget the old index
  add ecx,ecx
@@ -1310,7 +1702,10 @@ PROC doc_index,32
  mov [rip+curarena],rax
  mov rsi,[rip+docbuf]
  mov r12,rsi
- add r12,[rip+doclen]
+ mov rax,[rip+doclen]
+ add r12,rax
+ lea rax,[rax*4+0x4000000]
+ mov [rbp+_left],rax
 .Lix_loop:
  cmp rsi,r12
  jae .Lix_done
@@ -1413,7 +1808,10 @@ PROC doc_index,32
  jmp .Lix_loop
 5: mov rsi,rbx
  jmp .Lix_loop
-6: mov rsi,[rbp+_val]      # unterminated object: resync right behind the header
+6: sub rsi,[rbp+_val]      # unterminated object: resync right behind the header
+ sub [rbp+_left],rsi
+ js .Lix_done
+ mov rsi,[rbp+_val]
  jmp .Lix_loop
 .Lix_done:
  mov rax,[rip+trailer]
@@ -1438,6 +1836,8 @@ PROC doc_index,32
  mov rcx,[r13]
  call decode
  mov rdi,rax
+ add rdx,rax
+ mov [rbp+_val],rdx        # its end
  mov rax,[r13]
  DGET N
  call getnum
@@ -1446,6 +1846,10 @@ PROC doc_index,32
  DGET First
  call getnum
  lea rbx,[rdi+r8]
+ mov rax,[rbp+_val]
+ sub rax,rdi
+ cmp r8,rax                # /First outside of the stream
+ ja 3b
  mov rsi,rdi
 4: dec r12
  js 3b
@@ -1458,6 +1862,10 @@ PROC doc_index,32
  jne 3b
  cmp rdi,MAXOBJ
  jae 4b
+ mov rax,[rbp+_val]
+ sub rax,rbx
+ cmp r8,rax                # an object outside of it
+ ja 4b
  lea ecx,[rdi+1]
  mov rax,rdi
  shl rax,4
@@ -1542,6 +1950,7 @@ backnum:                   # rdi back over digits -> eax value; ZF set if none
 PROC page_find
  mov [rip+pw_left],ecx
  mov dword ptr [rip+pw_depth],0
+ mov dword ptr [rip+co_nodes],0
  xor eax,eax
  lea rdi,[rip+pg_attr]
  mov ecx,4
@@ -1563,7 +1972,11 @@ pagewalk:                  # rax = raw node -> eax = 1 when the page was found
  mov rbx,rax
  test rax,rax
  jz .Lpw_no
- mov r12d,[rip+resnum]
+ inc dword ptr [rip+co_nodes] # a tree that runs in circles
+ cmp dword ptr [rip+co_nodes],MAXPAGES*2
+ jbe 1f
+ THROW E_STRUCT
+1: mov r12d,[rip+resnum]
  DGETR Kids
  mov rdi,rax
  test rax,rax

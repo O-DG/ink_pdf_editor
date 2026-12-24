@@ -266,14 +266,20 @@ PROC an_text
  cmp r12d,4096
  jb 3b
  jmp 5f
-4: call decode             # local helper: append decoded stream rcx
+4: mov rax,rcx             # local helper: append decoded stream rcx (one that is missing is empty)
+ push rcx
+ call strm
+ pop rcx
+ test eax,eax
+ jz 45f
+ call decode
  mov r8d,r12d
  shl r8d,4
  mov [r14+r8],rax
  mov [r14+r8+8],rdx
  lea r13,[r13+rdx+1]
  inc r12d
- ret
+45: ret
 5: lea rcx,[r13+32]
  call aalloc
  mov r15,rax
@@ -314,6 +320,7 @@ PROC an_text
  mov dword ptr [rip+gsd],0
  mov dword ptr [rip+gsbase],0
  mov dword ptr [rip+formdepth],0
+ mov dword ptr [rip+formleft],0x4000000
  mov dword ptr [rip+tpos],0
  inv interp,rbx
  mov eax,[rip+gsd]
@@ -668,9 +675,21 @@ nextline:                  # Tlm = translate(xmm0,xmm1) x Tlm; Tm = Tlm
  jne .Lit_clear
  call mk_imgbox
  jmp .Lit_clear
-.Lit_form:
+.Lit_form:                  # forms that call each other many times: what they draw is limited
+ cmp dword ptr [rip+formleft],0
+ jle .Lit_clear
+ mov rax,r13
+ call strm
+ test eax,eax
+ jz .Lit_clear
  inv decode,r13
  mov rdi,rax
+ mov eax,0x7FFFFFFF
+ cmp rdx,rax
+ cmova rdx,rax
+ lea eax,[rdx+1024]
+ sub [rip+formleft],eax
+ jo .Lit_clear
  push rdx
  push rdx
  mov ecx,64
@@ -1344,13 +1363,10 @@ PROC loadfont,0x30
  jb 4b
 .Llf_tu:
  mov rax,r12
- DGETR ToUnicode
- test rax,rax
+ DGET ToUnicode
+ call strm                 # (a name, or a reference to nothing: as if there were none)
+ test eax,eax
  jz 2f
- mov rsi,rax
- call lex
- cmp eax,T_DICT
- jne 2f
  mov rax,r12
  DGETR ToUnicode
  inv tounicode,rax,[rbx+F_UMAP]
@@ -1453,7 +1469,7 @@ PROC tounicode
  call hexuni
 5: cmp r12,r13
  ja 4b
- cmp r12d,[rip+umapmax]
+ call .Ltu_in
  ja 4b
  mov [rdi+r12*2],ax
  inc eax
@@ -1463,7 +1479,7 @@ PROC tounicode
  cmp eax,T_HEX
  jne 4b
  call hexuni
- cmp r12d,[rip+umapmax]
+ call .Ltu_in
  ja 6b
  mov [rdi+r12*2],ax
  inc r12
@@ -1477,11 +1493,15 @@ PROC tounicode
  cmp eax,T_HEX
  jne 2b
  call hexuni
- cmp r12d,[rip+umapmax]
+ call .Ltu_in
  ja 3b
  mov [rdi+r12*2],ax
  jmp 3b
 9: LEAVE_
+.Ltu_in:                   # flags: the code r12 (64 bits) against the last one of the map
+ mov ecx,[rip+umapmax]
+ cmp r12,rcx
+ ret
 hexint:                    # rdx/rcx hex digits -> rax
  xor r8d,r8d
 2: dec rcx

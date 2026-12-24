@@ -56,7 +56,7 @@ dstext: .byte 0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,1
 clorder: .byte 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
 
 # PDF names
- .irp k,Length,Filter,DecodeParms,Predictor,FlateDecode,Fl,ASCII85Decode,A85,ASCIIHexDecode,Root,Encrypt,Type,ObjStm,XRef,N,First,Pages,Kids,Count,Contents,Font,XObject,Subtype,Form,Image,Resources,Matrix,BaseFont,Type0,Type3,Encoding,BaseEncoding,MacRomanEncoding,Differences,Widths,FirstChar,FontMatrix,DescendantFonts,DW,W,ToUnicode,Size,stream,beginbfchar,beginbfrange
+ .irp k,Length,Filter,DecodeParms,Predictor,FlateDecode,Fl,LZWDecode,LZW,RunLengthDecode,RL,ASCII85Decode,A85,ASCIIHexDecode,AHx,EarlyChange,Colors,BitsPerComponent,Columns,Root,Encrypt,Type,ObjStm,XRef,N,First,Pages,Kids,Count,Contents,Font,XObject,Subtype,Form,Image,Resources,Matrix,BaseFont,Type0,Type3,Encoding,BaseEncoding,MacRomanEncoding,Differences,Widths,FirstChar,FontMatrix,DescendantFonts,DW,W,ToUnicode,Size,stream,beginbfchar,beginbfrange
  DK \k
  .endr
  .p2align 4
@@ -491,6 +491,7 @@ pancur: .long -1
  VAR gsd,4
  VAR gsbase,4
  VAR formdepth,4
+ VAR formleft,4
  VAR tpos,4
  VAR umapmax,4
  VAR grpn,4

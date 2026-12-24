@@ -1043,7 +1043,7 @@ def test_rate():
 def test_tools():
     print('--- tool options');a=App(P('a.pdf'));a.cmd(60);X=a.dx
     try:
-        a.cmd(12);a.cmd(12);h=peek(a,'tp_hwnd','<Q')
+        a.cmd(12);a.cmd(12);wait_for(a,lambda:peek(a,'tp_hwnd','<Q') and u.IsWindowVisible(W.HWND(peek(a,'tp_hwnd','<Q'))),5);h=peek(a,'tp_hwnd','<Q')
         ok(peek(a,'mode')==12 and peek(a,'tp_tool')==12 and h and u.IsWindowVisible(W.HWND(h)),'the pen pressed again: its options, the pen stays')
         im=a.shot();ok(u.GetForegroundWindow()!=h,'they do not take the focus')
         tp_click(a,523);ok(peek(a,'pen_sz')==30,'a thickness chosen (3pt)')
@@ -1743,7 +1743,7 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard();test_rate()
+    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_edit('al.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard();test_rate()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

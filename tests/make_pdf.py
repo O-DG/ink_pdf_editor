@@ -20,8 +20,34 @@ def build(objs,path,root=1,xs=False):
         d=b''.join(bytes([ent.get(i,(0,0,0))[0]])+ent.get(i,(0,0,0))[1].to_bytes(4,'big')+ent.get(i,(0,0,0))[2].to_bytes(2,'big') for i in range(n+2)); z=zlib.compress(d)
         out+=b'%d 0 obj\n<</Type/XRef/Size %d/W[1 4 2]/Root %d 0 R/Filter/FlateDecode/Length %d>>stream\n'%(n+1,n+2,root,len(z))+z+b'\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n'%x
     open(path,'wb').write(out)
+def lzw(d,early=1):
+    out=bytearray();acc=n=0
+    def put(c,w):
+        nonlocal acc,n
+        acc=acc<<w|c;n+=w
+        while n>=8: n-=8;out.append(acc>>n&255);acc&=(1<<n)-1
+    tab={bytes([i]):i for i in range(256)};nx=258;w=9;put(256,9);cur=b''
+    for b in d:
+        s=cur+bytes([b])
+        if s in tab: cur=s;continue
+        put(tab[cur],w);tab[s]=nx;nx+=1;cur=bytes([b]);w=9+sum(nx-1+early>=x for x in(512,1024,2048))   # the reader is one code behind
+        if nx==4095: put(tab[cur],w);put(256,w);tab={bytes([i]):i for i in range(256)};nx=258;w=9;cur=b''
+    if cur: put(tab[cur],w);nx+=1;w=9+sum(nx-1+early>=x for x in(512,1024,2048))
+    put(257,w)
+    if n: put(0,8-n)
+    return bytes(out)
+def png(d,row,bpp):
+    o=bytearray();up=bytes(row)
+    for k,i in enumerate(range(0,len(d),row)):
+        x=d[i:i+row];t=k%5;o.append(t)
+        for j,v in enumerate(x):
+            a=x[j-bpp] if j>=bpp else 0;b=up[j];c=up[j-bpp] if j>=bpp else 0;p=a+b-c
+            pa,pb,pc=abs(p-a),abs(p-b),abs(p-c);o.append((v-(0,a,b,(a+b)//2,a if pa<=pb and pa<=pc else b if pb<=pc else c)[t])&255)
+        up=x
+    return bytes(o)
 def st(d,data,f='fl'):
     if f=='fl': z=zlib.compress(data); d+=b'/Filter/FlateDecode'
+    elif f=='lz': data+=b' '*(-len(data)%16); z=lzw(png(data,16,1)); d+=b'/Filter[/LZWDecode]/DecodeParms[<</Predictor 15/Columns 16>>]'
     elif f=='85': z=base64.a85encode(zlib.compress(data),adobe=False)+b'~>'; d+=b'/Filter[/ASCII85Decode/FlateDecode]'
     else: z=data
     return b'<<'+d+b'/Length %d>>\nstream\n'%len(z)+z+b'\nendstream'
@@ -99,6 +125,7 @@ def make(folder):
     build(img(), p('img.pdf'))
     build(table(), p('table.pdf'))
     build(o, p('ax.pdf'), xs=True)
+    build({**o,6:st(b'',c1,'lz')}, p('al.pdf'), xs=True)
     build(tree, p('tree.pdf'))
     build(many(40), p('many.pdf'), xs=True)
     d=open(p('a.pdf'),'rb').read()
