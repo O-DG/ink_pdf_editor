@@ -23,11 +23,30 @@ def _hidden():                    # start again on a hidden desktop and wait for
     cmd=subprocess.list2cmdline([sys.executable]+[os.path.abspath(sys.argv[0])]+sys.argv[1:]);pi=PI()
     if not k.CreateProcessW(None,C.create_unicode_buffer(cmd),None,None,True,0,None,None,C.byref(si),C.byref(pi)): return
     k.WaitForSingleObject(pi.hp,0xFFFFFFFF);rc=W.DWORD();k.GetExitCodeProcess(pi.hp,C.byref(rc));u.CloseDesktop(C.c_void_p(d));os._exit(rc.value)
+def alone(f):                      # a test that copies: in a window station of its own, with its own clipboard. The user's stays as it is
+    def g():
+        global fails
+        if os.environ.get('INKPDF_ONLY') or os.environ.get('INKPDF_SHOW'): return f()
+        u,k=C.WinDLL('user32'),C.WinDLL('kernel32');u.CreateWindowStationW.restype=u.GetProcessWindowStation.restype=u.CreateDesktopW.restype=C.c_void_p
+        k.CreateMutexW.restype=C.c_void_p;m=C.c_void_p(k.CreateMutexW(None,0,'InkPdfTestClipboard'));k.WaitForSingleObject(m,0xFFFFFFFF)   # Windows gives all of them the same station: one at a time
+        old=C.c_void_p(u.GetProcessWindowStation());s=C.c_void_p(u.CreateWindowStationW(None,0,0xF037F,None));d=None;b=C.create_unicode_buffer(256)
+        if s.value and u.GetUserObjectInformationW(s,2,b,512,C.byref(W.DWORD())) and u.SetProcessWindowStation(s): d=u.CreateDesktopW('ink',None,None,0,0x10000000,None);u.SetProcessWindowStation(old)
+        if not d: print('--- %s\nFAIL no window station of its own'%f.__name__);fails+=1;k.ReleaseMutex(m);k.CloseHandle(m);return
+        class SI(C.Structure): _fields_=[('cb',W.DWORD),('r',W.LPWSTR),('desk',W.LPWSTR),('t',W.LPWSTR)]+[(n,W.DWORD) for n in('x','y','w','h','cx','cy','fa','fl')]+[('sw',W.WORD),('r2',W.WORD),('r3',C.c_void_p),('i',W.HANDLE),('o',W.HANDLE),('e',W.HANDLE)]
+        class PI(C.Structure): _fields_=[('hp',W.HANDLE),('ht',W.HANDLE),('pid',W.DWORD),('tid',W.DWORD)]
+        si=SI();si.cb=C.sizeof(SI);si.desk=b.value+'\\ink';si.fl=0x100;k.GetStdHandle.restype=W.HANDLE;si.i,si.o,si.e=(k.GetStdHandle(n) for n in(-10,-11,-12))
+        for h in(si.i,si.o,si.e):
+            if h: k.SetHandleInformation(h,1,1)
+        os.environ.update(INKPDF_DESK='1',INKPDF_ONLY=f.__name__);sys.stdout.flush();pi=PI();cmd=C.create_unicode_buffer(subprocess.list2cmdline([sys.executable,os.path.abspath(__file__)]))
+        r=k.CreateProcessW(None,cmd,None,None,True,0,None,None,C.byref(si),C.byref(pi));os.environ.pop('INKPDF_ONLY');rc=W.DWORD(1)
+        if r: k.WaitForSingleObject(pi.hp,0xFFFFFFFF);k.GetExitCodeProcess(pi.hp,C.byref(rc))
+        fails+=rc.value;u.CloseDesktop(C.c_void_p(d));u.CloseWindowStation(s);k.ReleaseMutex(m);k.CloseHandle(m)
+    return g
 _hidden()
 import winreg,atexit              # every test start shows the page panel; the user's panel choice and
 _pk=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')   # list of files opened last come back
 _pv={}
-for _n in ('PanelOn','Recent','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','PenColors','HiColors','RecentColors','UseSeconds','RateAt','Rated'):
+for _n in ('PanelOn','Recent','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','PenColors','HiColors','RecentColors','UseSeconds','RateAt','Rated','KeepLook'):
     try: _pv[_n]=winreg.QueryValueEx(_pk,_n)
     except OSError: _pv[_n]=None
 def _panel_back():
@@ -49,7 +68,7 @@ def _thumbs_back():
         except OSError: pass
 atexit.register(_thumbs_back)
 def _panel_shown():                # and the tools as they are at first
-    for n in ('PanelOn','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','UseSeconds','RateAt','Rated'):
+    for n in ('PanelOn','RecentView','PageView','Lang','TextFont','TextFace','PenSize','HlStyle','TextSize','CapFile','UseSeconds','RateAt','Rated','KeepLook'):
         try: winreg.DeleteValue(_pk,n)
         except OSError: pass
 from PIL import Image
@@ -856,10 +875,6 @@ def test_pick():
         ok(a.edit() is None and peek(a,'tl_on')==1 and L()==n,'a click on text chooses the line: no editor (%s %d %d)'%(a.edit(),peek(a,'tl_on'),peek(a,'mode')))
         import numpy as np;A=np.array(a.shot())[:,:,:3]
         ok(((A[:,:,0]==0x28)&(A[:,:,1]==0x78)&(A[:,:,2]==0xD0)).sum()>40,'framed in blue')
-        old=clip_text()
-        if old is not None:
-            try: a.cmd(78,.6);ok(clip_text()=='Hello PDF World','Ctrl+C copies the chosen line')
-            finally: clip_set(old)
         a.post(0x100,0x0D,0,.8);ok(a.edit() is not None and a.gettext()=='Hello PDF World','Enter: the chosen line opens for editing')
         u.PostMessageW(a.edit(),0x100,27,0);time.sleep(.6);ok(a.edit() is None and L()==n,'Esc in it: nothing changed')
         x,y=a.xy(350+X,150),0;a.post(0x201,1,x);a.post(0x202,0,x);a.post(0x203,1,x);a.post(0x202,0,x,.8)
@@ -1093,7 +1108,7 @@ def test_tools():
 def test_fontfind():
     print('--- font search, size typed');a=App(P('a.pdf'));a.cmd(60)
     try:
-        a.cmd(11);a.cmd(11);tot0=peek(a,'fl_tot');ok(peek(a,'tp_tool')==11 and tot0>8,'text options: %d fonts'%tot0)
+        a.cmd(11);a.cmd(11);wait_for(a,lambda:peek(a,'fl_tot')>8,10);time.sleep(.3);tot0=peek(a,'fl_tot');ok(peek(a,'tp_tool')==11 and tot0>8,'text options: %d fonts'%tot0)
         class _A: pass
         o=_A();o.h=W.HWND(peek(a,'tp_hwnd','<Q'));o.alive=lambda:None;im=App.shot(o)
         px=im.load();dark=sum(1 for x in range(0,im.width,2) for y in range(0,im.height,2) if sum(px[x,y])<450)
@@ -1427,6 +1442,7 @@ def test_fitwidth():
         a.cmd(34);z2=peek(a,'zoom','<d');a.cmd(33);ok(abs(peek(a,'zoom','<d')-z1)<1e-6 and z2==1.0,'the same as the key 2')
     finally: a.kill()
 
+@alone
 def test_multicopy():
     print('--- several objects: choose all, copy, paste');a=App(P('pii.pdf'));a.cmd(60);X=a.dx
     try:
@@ -1443,10 +1459,10 @@ def test_multicopy():
         a.cmd(78);a.cmd(79,.8);ok(peek(a,'ob_n')==3 and peek(a,'ob_sel')>=0,'one copied: it is the one chosen')
     finally: a.kill()
 
+@alone
 def test_clipcopy():
-    """Leaves the clipboard as it found it; runs only when it held text or nothing"""
-    print('--- copy chosen text and pictures to the clipboard');old=clip_text()
-    if old is None: print('skip  the clipboard holds something other than text');return
+    print('--- copy chosen text and pictures to the clipboard')
+    a=App(P('a.pdf'));a.cmd(60);clip_set('x');a.post(0x200,0,a.xy(350+a.dx,150),.3);a.click(350+a.dx,150,.6);a.cmd(78,.6);ok(clip_text()=='Hello PDF World','Ctrl+C copies the chosen line');a.kill()
     a=App(P('pii.pdf'));a.cmd(60);X=a.dx
     try:
         clip_set('x');a.cmd(80);ok(peek(a,'cs_n')==1,'Ctrl+A: the page is one chosen rectangle');a.cmd(78,.8);t=clip_text() or ''
@@ -1465,8 +1481,7 @@ def test_clipcopy():
             h=C.c_void_p(u.GetClipboardData(8));n=k.GlobalSize(h);raw=C.string_at(k.GlobalLock(h),n);k.GlobalUnlock(h);u.CloseClipboard()
             w,hh=struct.unpack('<ii',raw[4:12]);px=raw[40:];reds=sum(1 for q in range(0,len(px)-2,3) if px[q]<40 and px[q+1]<40 and px[q+2]>200)
             ok(w>=100 and hh>=100 and reds>1000,'the picture holds the red part of the image (%dx%d, %d red pixels)'%(w,hh,reds))
-    finally:
-        a.kill();clip_set(old)
+    finally: a.kill()
 
 def test_drawhl():
     print('--- a dragged selection is highlighted');a=App(P('img.pdf'));a.cmd(60);X=a.dx
@@ -1494,10 +1509,9 @@ def keys(a,*vk):                   # Shift, Ctrl held as the program sees them (
     st=(C.c_ubyte*256)();[st.__setitem__(v,0x80) for v in vk];return bool(ok_ and u.SetKeyboardState(st))
 def chord(a,vk,*mods,t=.6):
     keys(a,*mods);a.post(0x100,vk,0,t);keys(a)
+@alone
 def test_capture():
-    """Leaves the clipboard as it found it; runs only when it held text or nothing"""
-    print('--- captures');old=clip_text()
-    if old is None: print('skip  the clipboard holds something other than text');return
+    print('--- captures')
     png=os.path.join(tempfile.gettempdir(),'inkshot%d.png'%os.getpid());a=App(P('img.pdf'));a.cmd(60);X=a.dx
     try:
         a.post(0x100,0x43,0,.4);ok(peek(a,'mode')==16,'C: the capture tool')
@@ -1507,6 +1521,9 @@ def test_capture():
         ok(peek(a,'doclen','<Q')==n and peek(a,'toast_on')==1,'the document stays as it is; a notice says so')
         k=peek(a,'shot_n');a.click(800+X,600,.6);ok(peek(a,'shot_n')==k,'a click on bare paper takes nothing')
         a.drag([(300+X,300),(400+X,380),(500+X,400)],.3);time.sleep(1.5);w,h,b=clip_dib();ok(abs(w-625)<5 and abs(h-312)<5,'a drag takes that part of the page (%dx%d)'%(w,h))
+        clip_set('x');k=peek(a,'shot_n');a.drag([(60+X,300),(300+X,380),(500+X,400)],.3);time.sleep(1.5);w,h,b=clip_dib();ok(peek(a,'shot_n')==k+1 and w>625 and abs(h-312)<5,'a drag that begins beside the page: what lies on the page (%dx%d)'%(w,h))
+        clip_set('x');a.drag([(500+X,300),(900+X,380),(3000,400)],.3);time.sleep(1.5);w,h,b=clip_dib();ok(peek(a,'shot_n')==k+2 and w>625 and abs(h-312)<5,'and one that ends outside the window (%dx%d)'%(w,h))
+        clip_set('x');a.drag([(20+X,300),(60+X,380),(120+X,400)],.3);time.sleep(.6);ok(peek(a,'shot_n')==k+2 and clip_text()=='x' and peek(a,'toast_on')==1,'only beside the page: nothing taken, a notice says so')
         a.cmd(31);a.cmd(31);a.cmd(82,2);w,h,b=clip_dib();ok((w,h)==(2550,3300),'the whole page, whatever the zoom (%dx%d)'%(w,h))
         a.cmd(9);a.cmd(32);n=peek(a,'ob_n');a.post(0x200,0,a.xy(20+X,600),.3)
         a.cmd(79,2.5);i=peek(a,'ob_sel');r=obrec(a,i) if i>=0 else (0,)*6;ok(i>=0 and r[1]==1 and r[4]-r[2]>400,'Ctrl+V: the picture is on the page, chosen (%s)'%(r,))
@@ -1515,7 +1532,7 @@ def test_capture():
     finally: a.kill()
     os.environ['INKPDF_SHOTFAKE']='1';a=App(P('img.pdf'));X=a.dx;os.environ.pop('INKPDF_SHOTFAKE') # the screen: Windows does not let the tests' desktop be read, a pattern stands in (blue = x, green = y)
     try:
-        a.cmd(16);tp_open(a,16);ok(peek(a,'tp_tool')==16,'the options of the capture tool');im=a.shot()
+        a.cmd(16);tp_open(a,16);ok(peek(a,'tp_tool')==16,'the options of the capture tool')
         tp_click(a,418);ok(peek(a,'shot_file')==1 and peek(a,'tp_tool')==16,'a file too: on');tp_click(a,418);ok(peek(a,'shot_file')==0,'and off');a.cmd(9)
         sw,sh=u.GetSystemMetrics(78),u.GetSystemMetrics(79);k=peek(a,'shot_n')
         a.post(0x111,81,0,1.5);h=peek(a,'shot_ovl','<Q');ok(h and not u.IsWindowVisible(a.h),'an area of the screen: this window steps aside')
@@ -1523,22 +1540,21 @@ def test_capture():
             H=W.HWND(h);r=W.RECT();u.GetWindowRect(H,C.byref(r));ok((r.right-r.left,r.bottom-r.top)==(sw,sh),'the choice covers the whole screen')
             for m,p,x,y in ((0x201,1,100,120),(0x200,1,200,200),(0x200,1,400,270),(0x202,0,400,270)): u.PostMessageW(H,m,p,(y<<16)|x);time.sleep(.1)
             time.sleep(1.2);w,hh,b=clip_dib();ok((w,hh)==(300,150) and peek(a,'shot_n')==k+1,'the area dragged is on the clipboard (%dx%d)'%(w,hh));ok(b[(hh-1)*w*3:][:3]==bytes([100,120,0]) and b[(w-1)*3:][:3]==bytes([399%256,269%256,0]),'exactly that area')
-            ok(u.IsWindowVisible(a.h) and peek(a,'shot_ovl','<Q')==0,'and the window is back')
+            ok(peek(a,'shot_ovl','<Q')==0,'and the choice is closed')
         a.post(0x111,81,0,1.5);h=peek(a,'shot_ovl','<Q')
         if h: u.PostMessageW(W.HWND(h),0x100,27,0)
-        time.sleep(.8);ok(h and u.IsWindowVisible(a.h) and peek(a,'shot_n')==k+1,'Esc: nothing taken')
+        time.sleep(.8);ok(h and peek(a,'shot_n')==k+1,'Esc: nothing taken')
         a.post(0x111,83,0,2);w,hh,b=clip_dib();ok((w,hh)==(sw,sh),'the whole screen (%dx%d)'%(w,hh))
     finally: a.kill()
     os.environ['INKPDF_SHOTOUT']=png;a=App(P('img.pdf'));os.environ.pop('INKPDF_SHOTOUT')
     try:
         a.cmd(82,2.5);im=Image.open(png);im.load();ok(im.size==(2550,3300) and im.getpixel((520,1000))[:3]==(255,0,0),'a PNG file as well (%s)'%(im.size,))
     finally:
-        a.kill();clip_set(old)
+        a.kill()
         if os.path.exists(png): os.remove(png)
+@alone
 def test_keys():
-    """Leaves the clipboard as it found it"""
-    print('--- shortcuts');old=clip_text()
-    if old is None: print('skip  the clipboard holds something other than text');return
+    print('--- shortcuts')
     a=App(P('pii.pdf'));a.cmd(60);X=a.dx;S,CT=0x10,0x11
     try:
         ok(keys(a),'the keys held can be told to the program')
@@ -1567,25 +1583,130 @@ def test_keys():
         chord(a,0x5A,CT,t=1.2);chord(a,0x52,CT,S,t=1.2);f=save(a,'keyrot2.pdf');ok(b'/Rotate 270' in open(f,'rb').read(),'Ctrl+Shift+R: to the left')
         a.post(0x100,0x50,0,.4);a.post(0x100,0xDD,0,.4);p=peek(a,'pen_sz');a.post(0x100,0xDD,0,.4);q=peek(a,'pen_sz');a.post(0x100,0xDB,0,.4);ok(q>p and peek(a,'pen_sz')==p,'[ and ]: the pen (%d %d)'%(p,q))
         a.cmd(9);z=peek(a,'textsize');a.post(0x100,0xDD,0,.4);ok(peek(a,'textsize')==z+2,'or the size of text');a.post(0x100,0xDB,0,.4)
-        a.post(0x100,0x70,0,.8);h=peek(a,'hk_hwnd','<Q');ok(h and u.IsWindowVisible(W.HWND(h)),'F1: the list of shortcuts')
-        if h: u.PostMessageW(W.HWND(h),0x100,27,0);time.sleep(.4)
-        ok(peek(a,'hk_hwnd','<Q')==0,'Esc closes it')
-        hand(a,P('img.pdf'));time.sleep(1);ok(peek(a,'tab_n')==2,'another document');n=peek(a,'doclen','<Q');clip_set('x');chord(a,0x56,CT,t=1);ok(peek(a,'doclen','<Q')==n,'objects of one document are not put into another')
-    finally: a.kill();clip_set(old)
+        hand(a,P('img.pdf'));time.sleep(1);ok(peek(a,'tab_n')==2,'another document');n=peek(a,'doclen','<Q');clip_set('');chord(a,0x56,CT,t=1);ok(peek(a,'doclen','<Q')==n,'objects of one document are not put into another')
+    finally: a.kill()
+
+def clip_put(**fm):                # text, rtf, html: bytes in these formats together
+    k=C.windll.kernel32;k.GlobalAlloc.restype=C.c_void_p;k.GlobalLock.restype=C.c_void_p;clip_open();u.EmptyClipboard()
+    for n,b in fm.items(): h=k.GlobalAlloc(2,len(b));C.memmove(k.GlobalLock(C.c_void_p(h)),b,len(b));k.GlobalUnlock(C.c_void_p(h));u.SetClipboardData(clip_id(n),C.c_void_p(h))
+    u.CloseClipboard()
+def clip_id(n): return {'text':13,'rtf':u.RegisterClipboardFormatW('Rich Text Format'),'html':u.RegisterClipboardFormatW('HTML Format')}[n]
+def clip_get(n):
+    k=C.windll.kernel32;k.GlobalLock.restype=C.c_void_p;k.GlobalSize.restype=C.c_size_t;u.GetClipboardData.restype=C.c_void_p;clip_open()
+    try:
+        h=u.GetClipboardData(clip_id(n))
+        if not h: return b''
+        h=C.c_void_p(h);b=C.string_at(k.GlobalLock(h),k.GlobalSize(h));k.GlobalUnlock(h);return b
+    finally: u.CloseClipboard()
+def cfhtml(fr):                    # the "HTML Format" of a piece of HTML
+    b=('<html><body><!--StartFragment-->'+fr+'<!--EndFragment--></body></html>').encode();H='Version:0.9\r\nStartHTML:%010d\r\nEndHTML:%010d\r\nStartFragment:%010d\r\nEndFragment:%010d\r\n';n=len(H%(0,0,0,0))
+    return (H%(n,n+len(b),n+b.index(b'<!--StartF')+20,n+b.index(b'<!--EndF'))).encode()+b+b'\0'
+def looks(f,page=0,skip=()):       # the text of a page: (text, font, size, colour, bold, left, base line) of each part
+    try: import pymupdf as M
+    except ImportError: return None
+    d=M.open(f);r=[]
+    for b in d[page].get_text('dict')['blocks']:
+        for l in b.get('lines',[]):
+            for s in l['spans']: r.append((s['text'],s['font'],round(s['size'],1),s['color'],bool(s['flags']&16),s['origin'][0],s['origin'][1]))
+    return r
+RTF=(rb"{\rtf1\ansi\ansicpg949\deff0{\fonttbl{\f0\fnil\fcharset129 \'b8\'bc\'c0\'ba \'b0\'ed\'b5\'f1;}{\f1\fswiss\fcharset0 Arial;}{\f2\froman Times New Roman;}}{\colortbl;\red255\green0\blue0;\red0\green0\blue192;}"
+ rb"{\*\generator Test;}\pard\f1\fs28 Plain \b Bold\b0  \i Italic\i0  \cf1 Red\cf0  \ul Under\ulnone  \strike gone\strike0\par \f0\fs40\cf2\'b0\'a1\'b3\'aa\'b4\'d9 \u54620?\u44544?\cf0\fs20\par \f2\fs24 x\super 2\nosupersub  end}"+b'\0')
+@alone
+def test_rich():
+    print('--- text copied and pasted with its looks, or without');a=App(P('a.pdf'));a.cmd(60);X=a.dx;S,CT,AL=0x10,0x11,0x12;L=lambda:peek(a,'doclen','<Q');uni=lambda:clip_get('text').decode('utf-16-le').split('\0')[0]
+    at_=lambda x,y:a.post(0x200,0,a.xy(x+X,y),.3)
+    def new(f):                    # what the last paste added, below the text the page had
+        r=looks(save(a,f));return None if r is None else {t[0].strip():t for t in r if t[5]>85 and t[6]!=272 and t[6]>175}
+    try:
+        t='plain'.encode('utf-16-le')+b'\0\0';clip_put(text=t,rtf=RTF);at_(300,300);n=L();chord(a,0x56,CT,t=1.2);ok(L()>n and peek(a,'rt_okind')==1 and peek(a,'rt_lines')==3,'Ctrl+V: text with its looks, three lines (%d)'%peek(a,'rt_lines'))
+        f=save(a,'rich1.pdf');ok(check_pdf.load(f) is not None,'a valid PDF');r=new('rich1.pdf')
+        if r is None: print('skip  PyMuPDF is not here: the fonts and colours are not looked at')
+        else:
+            g=lambda k:r.get(k,('',)*7);ok(g('Bold')[1:5]==('Arial-BoldMT',14.0,0,True) or (g('Bold')[2:5]==(14.0,0,True) and 'Arial' in g('Bold')[1]),'bold, its font and size %s'%(g('Bold'),))
+            ok(g('Red')[3]==0xFF0000 and g('가나다 한글')[1:4]==('MalgunGothic',20.0,0xC0),'colours, a Korean font %s'%(g('가나다 한글'),));ok(g('2')[2]==7.8 and g('2')[6]<g('x')[6],'a raised figure %s'%(g('2'),))
+        a.click(310+X,300,.6);clip_set('x');chord(a,0x43,CT,t=1);R=clip_get('rtf').decode('latin1');H=clip_get('html').decode('utf-8')
+        ok(uni()=='Plain Bold Italic Red Under gone' and '\\b Bold' in R and '\\i Italic' in R and '\\ul Under' in R and '\\strike gone' in R and '\\red255\\green0\\blue0' in R,'Ctrl+C: RTF with all of it (%r)'%R[-200:])
+        i,j=(int(re.search(k+r':(\d+)',H)[1]) for k in('StartFragment','EndFragment'));q=clip_get('html')[i:j].decode();ok(q.startswith('<p ') and q.endswith('</p>') and 'color:#FF0000">Red<' in q and "font-family:'Arial'" in q and 'font-weight:bold">Bold<' in q,'and HTML, its numbers right (%r)'%q[:80])
+        clip_set('x');a.cmd(131,1);ok(uni()=='Plain Bold Italic Red Under gone' and not clip_get('rtf') and not clip_get('html'),'copied as text only')
+        clip_set('x');chord(a,0x43,CT,AL,t=1);ok(clip_get('rtf') and clip_get('html'),'Ctrl+Alt+C: with its looks')
+        at_(300,520);h=peek(a,'hist_i');chord(a,0x56,CT,S,t=1.2);ok(peek(a,'hist_i')==h+1 and peek(a,'rt_okind')==0 and peek(a,'rt_ln')==1,'Ctrl+Shift+V: the text alone, in one look')
+        chord(a,0x56,CT,AL,t=1.2);ok(peek(a,'hist_i')==h+1 and peek(a,'rt_okind')==1 and peek(a,'rt_ln')>4,'then Ctrl+Alt+V: with its looks, instead of it')
+        v=peek(a,'rt_ov','<d');chord(a,0x56,CT,AL,t=1.2);ok(peek(a,'hist_i')==h+2 and peek(a,'rt_ov','<d')>v+15,'once more: below it');a.cmd(20,.8);a.cmd(20,.8)
+        a.click(310+X,300,.6);a.cmd(134,.6);clip_set('x');chord(a,0x43,CT,t=1);ok(peek(a,'rt_keep')==0 and uni().startswith('Plain') and not clip_get('rtf'),'the setting off: Ctrl+C takes the text only')
+        chord(a,0x43,CT,AL,t=1);at_(300,520);chord(a,0x56,CT,t=1.2);ok(peek(a,'rt_okind')==0,'and Ctrl+V as well');a.cmd(20,.8);a.kill();a=App(P('a.pdf'),False);ok(peek(a,'rt_keep')==0,'kept for the next start');a.cmd(134,.6);ok(peek(a,'rt_keep')==1,'on again')
+        a.cmd(60) if peek(a,'viewx') else 0
+        a.cmd(9);a.cmd(11);a.click(300+X,650,.8);clip_put(text='box'.encode('utf-16-le')+b'\0\0',rtf=RTF);h=peek(a,'hist_i')
+        def bk(*m): keys(a,*m);u.PostMessageW(a.edit(),0x100,0x56,0);time.sleep(1.2);keys(a)
+        bk(CT,S);ok(a.edit() and a.gettext()=='box','Ctrl+Shift+V in the text box: the text alone');bk(CT);ok(a.edit() and a.gettext()=='boxbox','Ctrl+V in a box that has text: the same');u.PostMessageW(a.edit(),0x100,27,0);time.sleep(.6)
+        a.click(300+X,650,.8);bk(CT);ok(a.edit() is None and peek(a,'hist_i')==h+1 and peek(a,'rt_ln')>4,'Ctrl+V in an empty box: on the page, with its looks');a.cmd(20,.8);a.cmd(9)
+        par='<p>'+'The quick brown fox jumps over the lazy dog. '*8+'동해 물과 백두산이 마르고 닳도록 하느님이 보우하사 우리나라 만세. '*6+'</p>'
+        at_(500,300);clip_put(text=t,html=cfhtml(par*3));chord(a,0x56,CT,t=1.5);r=looks(save(a,'rich2.pdf'));ok(peek(a,'rt_lines')>20 and peek(a,'rt_cut')==0,'long text is set in lines (%d)'%peek(a,'rt_lines'))
+        if r: ok(max(M_right(P('rich2.pdf')),default=0)<612,'inside the page');
+        a.cmd(20,.8);clip_put(text=t,html=cfhtml(par*200));chord(a,0x56,CT,t=2);ok(peek(a,'rt_cut')>500 and peek(a,'toast_on')==1,'too much for a page: a notice (%d lines left out)'%peek(a,'rt_cut'));a.cmd(20,.8)
+        clip_put(text=t,html=cfhtml('<ul><li>one</li><li>two<span style="display:none">no</span></li></ul><table><tr><td>a1</td><td>b1</td></tr><tr><td>a2</td><td>b2</td></tr></table><script>var x="<b>no</b>";</script>&lt;end&gt;'))
+        chord(a,0x56,CT,t=1.2);a.post(0x200,0,a.xy(5,5));b=C.create_string_buffer(400);C.windll.kernel32.ReadProcessMemory(C.c_void_p(int(a.p._handle)),C.c_void_p(sym(a,'rt_text')),b,400,None);s=b.raw.decode('utf-16-le')[:peek(a,'rt_n')];ok(s=='\u2022 one\n\u2022 two\na1\tb1\na2\tb2\n<end>','HTML: lists, tables, nothing hidden (%r)'%s)
+        a.cmd(20,.8);clip_set('');n=L();chord(a,0x56,CT,AL,t=.8);ok(L()==n and not a.dialog(),'nothing on the clipboard: nothing happens')
+        a.cmd(35,.8);clip_put(text=t,rtf=RTF);chord(a,0x56,CT,t=.8);ok(peek(a,'ov_on')==1 and L()==n,'in the overview: no page to write on, nothing happens');a.cmd(35,.8)
+        a.cmd(87,1.2);a.cmd(32,.5);x=(peek(a,'viewx')+peek(a,'clientw'))//2;a.post(0x200,0,a.xy(x,400),.3);chord(a,0x56,CT,t=1.2);f=save(a,'rich3.pdf')
+        r=[l for l in M_lines(f) if any('Plain' in s for s in l[1])] if looks(f) is not None else None;ok(peek(a,'rt_okind')==1 and (r is None or (len(r)==1 and abs(r[0][0][1])==1)),'a page turned a quarter: upright as it is seen (%s)'%r)
+        if r is not None: import pymupdf as M;pg=M.open(f)[0];q=pg.search_for('Plain')[0]*pg.rotation_matrix;ok(q.width>q.height,'its words run across the page (%s)'%q)
+    finally: a.kill()
+def M_lines(f):
+    import pymupdf as M
+    return [(l['dir'],[s['text'] for s in l['spans']]) for b in M.open(f)[0].get_text('dict')['blocks'] for l in b.get('lines',[])]
+def M_right(f):
+    import pymupdf as M
+    return [l['bbox'][2] for b in M.open(f)[0].get_text('dict')['blocks'] for l in b.get('lines',[])]
+@alone
+def test_richbad():
+    """Damaged RTF and HTML: the program neither stops nor hangs"""
+    print('--- damaged text on the clipboard');import random;rnd=random.Random(7);a=App(P('a.pdf'));a.cmd(60);a.post(0x200,0,a.xy(300+a.dx,300),.3);n=0;end=time.time()+8;bad=None
+    html=cfhtml('<div style="font-family:&quot;맑은 고딕&quot;, serif;font-size:20px;color:rgb(0, 128, 0)">한글<br><b>x</b></div><ol><li><p>first</p></li></ol><table><tr><td>a</td></tr></table>')
+    try:
+        while time.time()<end and not bad:
+            k,b=rnd.choice([('rtf',bytearray(RTF)),('html',bytearray(html))])
+            for _ in range(rnd.choice([1,4,20])):
+                i=rnd.randrange(len(b));q=rnd.random()
+                if q<.4: b[i]=rnd.randrange(256)
+                elif q<.6: del b[i:i+rnd.randrange(1,30)]
+                else: b[i:i]=rnd.choice([b'{',b'}',b'\\',b'<',b'>',b'"',b'&#',b'\\u-',b'\\bin99999999 ',b'\\fs999999999',b'</',b'<p style="',b'{'*300,b'<div>'*250,b'\\f99999',b'\\cf77777'])
+            clip_put(**{'text':b'p\0\0\0',k:bytes(b)+b'\0'});d=peek(a,'rt_done');keys(a,0x11,0x12);u.PostMessageW(a.h,0x100,0x56,0)
+            for _ in range(300):
+                time.sleep(.01)
+                if a.p.poll() is not None or peek(a,'rt_done')!=d: break
+            else: bad='no paste'
+            if a.p.poll() is not None: bad='stopped'
+            n+=1
+            if n%20==0: [a.cmd(20,.02) for _ in range(20)]
+        ok(not bad and n>30 and not a.dialog(),'%d damaged pieces pasted%s'%(n,': %s, %s %r'%(bad,k,bytes(b)) if bad else ''))
+    finally: a.kill()
 
 def test_capbar():
     """Split panes: the toolbar's Fit width and the capture options act on the pane in use"""
-    print('--- capture and fit width with panes');old=clip_text()
-    if old is None: print('skip  the clipboard holds something other than text');return
-    a=App(P('img.pdf'));hand(a,P('a.pdf'));b=None
+    print('--- capture and fit width with panes');a=App(P('img.pdf'));hand(a,P('a.pdf'));b=None
     try:
         a.cmd(65,1);b=wait_kid(a,set());ok(b and peek(a,'pn_act')==1,'two panes, the second in use')
         if not b: return
         z=peek(a,'zoom','<d');zb=peek(b,'zoom','<d');a.cmd(33,1);ok(peek(a,'zoom','<d')==z and peek(b,'zoom','<d')!=zb,'Fit width goes to the pane in use')
         a.cmd(16,.6);ok(peek(b,'mode')==16,'the capture tool is on in both');tp_open(a,16);tp_click(a,418);ok(peek(b,'shot_file')==1,'a file too: the pane knows')
         tp_click(a,418);ok(peek(b,'shot_file')==0,'and that it is off again')
-        tp_click(a,415);time.sleep(1.5);ok(peek(b,'shot_n')==1 and peek(a,'shot_n')==0,'"This whole page" is the page of the pane in use')
-    finally: a.kill();clip_set(old)
+        a.cmd(134,.8);ok(peek(a,'rt_keep')==0 and peek(b,'rt_keep')==0,'Ctrl+C with or without formatting: set in both (%d %d)'%(peek(a,'rt_keep'),peek(b,'rt_keep')));a.cmd(134,.8);ok(peek(a,'rt_keep')==1 and peek(b,'rt_keep')==1,'and back')
+    finally: a.kill()
+    os.environ['INKPDF_SHOTFAKE']='1';a=App(P('img.pdf'));os.environ.pop('INKPDF_SHOTFAKE')
+    try:
+        a.post(0x111,81,0,1.5);h=peek(a,'shot_ovl','<Q');v=u.IsWindowVisible(a.h)
+        if h: u.PostMessageW(W.HWND(h),0x100,27,0);time.sleep(.8)
+        ok(h and not v and u.IsWindowVisible(a.h) and peek(a,'shot_n')==0,'an area of the screen, Esc: the window is back')
+        a.post(0x100,0x70,0,.8);h=peek(a,'hk_hwnd','<Q');ok(h and u.IsWindowVisible(W.HWND(h)),'F1: the list of shortcuts')
+        if h: u.PostMessageW(W.HWND(h),0x100,27,0);time.sleep(.4)
+        ok(peek(a,'hk_hwnd','<Q')==0,'Esc closes it')
+    finally: a.kill()
+@alone
+def test_capbar2():
+    print('--- the whole page with panes');a=App(P('img.pdf'));hand(a,P('a.pdf'))
+    try:
+        a.cmd(65,1);b=wait_kid(a,set());a.cmd(16,.6);tp_open(a,16);tp_click(a,415);time.sleep(1.5);ok(peek(b,'shot_n')==1 and peek(a,'shot_n')==0,'"This whole page" is the page of the pane in use')
+    finally: a.kill()
 
 def test_panelpref():
     print('--- page panel remembered');import winreg;key=winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\INK PDF')
@@ -1744,11 +1865,14 @@ for n in _cn:
 try: winreg.DeleteValue(_ck,'PanelOn')   # the tests start with the panel shown
 except OSError: pass
 try:
-    test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_edit('al.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick(),test_capbar(),test_clipcopy(),test_capture(),test_keys();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard();test_rate()
+    if os.environ.get('INKPDF_ONLY'): globals()[os.environ['INKPDF_ONLY']]()
+    else:
+        test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_edit('al.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_capbar();test_capbar2();test_clipcopy();test_capture();test_keys();test_rich();test_richbad();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard();test_rate()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)
         except OSError: pass
     for n,(v,t) in _cv.items(): winreg.SetValueEx(_ck,n,0,t,v)
 shutil.rmtree(tmp,ignore_errors=True)
+if os.environ.get('INKPDF_ONLY'): sys.exit(fails)
 print('FAILED: %d'%fails if fails else 'all passed');sys.exit(bool(fails))

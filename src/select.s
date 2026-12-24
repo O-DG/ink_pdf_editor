@@ -1636,7 +1636,14 @@ PROC ctx_menu,96
  call pk_user
  call hit
  test rax,rax
- setnz byte ptr [rbp+_txt]
+ jz 3f
+ mov byte ptr [rbp+_txt],1
+ mov rsi,rax
+ call cs_valid             # what is chosen stays, else the line under the pointer is
+ test eax,eax
+ jnz 3f
+ mov rax,rsi
+ call tl_pick
 3: inv CreatePopupMenu
  test rax,rax
  jz 9f
@@ -1721,7 +1728,9 @@ PROC ctx_menu,96
  je 55f
  MITEM CM_EDIT,"이 줄 고치기(&E)"
  MSEP
+ MITEM 78,"텍스트 복사\tCtrl+C"
 55: MITEM 79,"붙여넣기(&V)\tCtrl+V"
+ inv rt_menu,rbx,"dword ptr [rbp+_txt]"
  MITEM CM_ADDTX,"여기에 글 쓰기(&T)"
  MITEM CM_ADDST,"여기에 도장 찍기(&S)"
  MSEP
@@ -1777,6 +1786,10 @@ PROC ctx_menu,96
  inv DestroyMenu,rbx
  test esi,esi
  jz 9f
+ mov eax,[rbp+_pt]         # (a paste goes where the menu was asked for)
+ mov [rip+curx],eax
+ mov eax,[rbp+_pt+4]
+ mov [rip+cury],eax
  cmp esi,0x9000
  jae 7f
  inv command,rsi

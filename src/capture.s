@@ -1,7 +1,8 @@
 # ============================================================================
 #  capture.s - pictures of a page and of the screen
-#  - the capture tool (C): a drag takes that part of the page, a click takes the picture under
-#    it. The page is drawn again for it at SHOT_DPI, so the zoom and the window do not matter
+#  - the capture tool (C): a drag takes what of it lies on the pages in view (it may begin, end and
+#    go outside them), a click takes the picture under it. The pages are drawn again for it at 300
+#    dots an inch, so the zoom does not matter
 #  - the whole page (Ctrl+Shift+A), an area of the screen (Ctrl+Shift+C): this window steps
 #    aside, the screen stands still, a drag chooses
 #  - what was taken goes to the clipboard, and to a PNG file too when that is switched on
@@ -97,6 +98,10 @@ hk_list:
  .asciz "이 쪽의 모두 고르기"
  .asciz "Ctrl+C / X / V"
  .asciz "복사 / 잘라내기 / 붙여넣기"
+ .asciz "Ctrl+Alt+C / V"
+ .asciz "서식 유지하여 복사 / 붙여넣기"
+ .asciz "Ctrl+Shift+V"
+ .asciz "텍스트만 붙여넣기"
  .asciz "Ctrl+D"
  .asciz "고른 개체 복제"
  .asciz "Delete"
@@ -299,7 +304,19 @@ PROC shot_page
  cmovg r13d,[rip+mk_pw]
  cmp r14d,[rip+mk_ph]
  cmovg r14d,[rip+mk_ph]
- sub r13d,esi
+ cmp esi,r13d              # (a few pixels of a page shown very large: one dot at least)
+ jne 1f
+ dec esi
+ jns 1f
+ xor esi,esi
+ inc r13d
+1: cmp edi,r14d
+ jne 1f
+ dec edi
+ jns 1f
+ xor edi,edi
+ inc r14d
+1: sub r13d,esi
  jle 7f
  sub r14d,edi
  jle 7f
@@ -401,7 +418,10 @@ PROC shot_out
  jz 7f
  inv EmptyClipboard
  inv SetClipboardData,8,rbx
+ mov rsi,rax
  inv CloseClipboard
+ test rsi,rsi              # not taken: the memory is still this program's
+ jz 7f
  inc dword ptr [rip+shot_n]
  STR rcx,"INKPDF_SHOTOUT"  # the tests give the file's name here and are not asked
  call u8w
@@ -466,19 +486,100 @@ PROC shot_ubox
  lea rcx,[rip+shot_box]
  call normbox
  LEAVE_
-# shot_drag: rcx = RECT* in client pixels on page pen_page: that part is taken
-PROC shot_drag
- mov rsi,rcx
- mov ebx,[rip+pen_page]
- mov ecx,[rsi]
- mov edx,[rsi+4]
+# cap_part: ecx = page, rdx = RECT* of a drag, r8 = RECT* -> eax = 1 when some of the drag lies on
+#  that page and in view: [r8] = that part (client pixels, all of them)
+PROC cap_part
+ mov ebx,ecx
+ mov rsi,rdx
+ mov rdi,r8
+ call page_px
+ mov r12d,eax
+ mov r13d,edx
+ call page_xy
+ add r12d,r8d              # the page's right and bottom edge
+ add r13d,r9d
+ cmp r8d,[rip+viewx]       # the view
+ cmovl r8d,[rip+viewx]
+ cmp r9d,[rip+barh]
+ cmovl r9d,[rip+barh]
+ cmp r12d,[rip+clientw]
+ cmovg r12d,[rip+clientw]
+ cmp r13d,[rip+clienth]
+ cmovg r13d,[rip+clienth]
+ cmp r8d,[rsi]             # the drag
+ cmovl r8d,[rsi]
+ cmp r9d,[rsi+4]
+ cmovl r9d,[rsi+4]
+ cmp r12d,[rsi+8]
+ cmovg r12d,[rsi+8]
+ cmp r13d,[rsi+12]
+ cmovg r13d,[rsi+12]
+ mov [rdi],r8d
+ mov [rdi+4],r9d
+ mov [rdi+8],r12d
+ mov [rdi+12],r13d
+ xor eax,eax
+ sub r12d,r8d
+ sub r13d,r9d
+ cmp r12d,3                # (a sliver of the next page is not meant)
+ jl 9f
+ cmp r13d,3
+ jl 9f
+ inc eax
+9: LEAVE_
+# shot_drag: rcx = RECT* of a drag in client pixels, wherever it began and ended: what of it lies on
+#  the pages in view is taken
+PROC shot_drag,80
+ LOC _rc,0
+ LOC _p,16
+ LOC _u,32
+ LOC _pg,48
+ LOC _cnt,52
+ movups xmm0,[rcx]
+ movups [rbp+_rc],xmm0
+ mov dword ptr [rbp+_cnt],0
+ mov ebx,[rip+vis0]
+1: cmp ebx,[rip+vis1]
+ ja 4f
+ cmp ebx,[rip+npages]
+ jae 4f
+ inv cap_part,rbx,_rc,_p
+ test eax,eax
+ jz 3f
+ mov [rbp+_pg],ebx
+ inc dword ptr [rbp+_cnt]
+ cmp dword ptr [rbp+_cnt],1
+ jne 2f
+ movups xmm0,[rbp+_p]
+ movups [rbp+_u],xmm0
+2: .irp o,0,4               # the box around all the parts
+ mov eax,[rbp+_p+\o]
+ cmp eax,[rbp+_u+\o]
+ cmovg eax,[rbp+_u+\o]
+ mov [rbp+_u+\o],eax
+ mov eax,[rbp+_p+8+\o]
+ cmp eax,[rbp+_u+8+\o]
+ cmovl eax,[rbp+_u+8+\o]
+ mov [rbp+_u+8+\o],eax
+ .endr
+3: inc ebx
+ jmp 1b
+4: cmp dword ptr [rbp+_cnt],1
+ ja 6f
+ je 5f
+ STR rcx,"여기에는 문서가 없습니다. 쪽 위를 끌어서 캡처할 곳을 고르세요."
+ inv toast,rcx,0,0
+ LEAVE_
+5: mov ebx,[rbp+_pg]
+ mov ecx,[rbp+_u]
+ mov edx,[rbp+_u+4]
  call page_uv
  movsd xmm0,[rip+pk_u]
  movsd [rip+shot_box],xmm0
  movsd xmm0,[rip+pk_v]
  movsd [rip+shot_box+8],xmm0
- mov ecx,[rsi+8]
- mov edx,[rsi+12]
+ mov ecx,[rbp+_u+8]
+ mov edx,[rbp+_u+12]
  call page_uv
  movsd xmm0,[rip+pk_u]
  movsd [rip+shot_box+16],xmm0
@@ -486,17 +587,231 @@ PROC shot_drag
  movsd [rip+shot_box+24],xmm0
  inv shot_take,rbx
  LEAVE_
+6: inv shot_join,_rc,_u
+ LEAVE_
+# shot_join: rcx = RECT* of a drag over several pages, rdx = RECT* around what of it lies on them:
+#  one picture, every page at its place, white between them
+PROC shot_join,80
+ LOC _rc,0
+ LOC _u,16
+ LOC _p,32
+ LOC _f,48                 # dots of the picture in a client pixel
+ LOC _sx,56
+ LOC _sy,60
+ movups xmm0,[rcx]
+ movups [rbp+_rc],xmm0
+ movups xmm0,[rdx]
+ movups [rbp+_u],xmm0
+ mov eax,[rbp+_u+8]        # how fine: 300 dots an inch, fewer when it or a page would get too large
+ sub eax,[rbp+_u]
+ cvtsi2sd xmm6,eax
+ mov eax,[rbp+_u+12]
+ sub eax,[rbp+_u+4]
+ cvtsi2sd xmm0,eax
+ mulsd xmm6,xmm0
+ divsd xmm6,[rip+scale]
+ divsd xmm6,[rip+scale]    # (its area in units of 1/96 inch)
+ mov ebx,[rip+vis0]
+1: inv cap_part,rbx,_rc,_p
+ test eax,eax
+ jz 2f
+ mov rax,[rip+pgw]
+ cvtss2sd xmm0,dword ptr [rax+rbx*4]
+ mov rax,[rip+pgh]
+ cvtss2sd xmm1,dword ptr [rax+rbx*4]
+ mulsd xmm0,xmm1
+ maxsd xmm6,xmm0
+2: inc ebx
+ cmp ebx,[rip+vis1]
+ ja 3f
+ cmp ebx,[rip+npages]
+ jb 1b
+3: movsd xmm0,[rip+c_shmax]
+ divsd xmm0,xmm6
+ sqrtsd xmm0,xmm0
+ mulsd xmm0,[rip+c_sh96]
+ cvttsd2si eax,xmm0
+ mov ecx,300
+ cmp eax,ecx
+ cmova eax,ecx
+ mov ecx,1
+ cmp eax,ecx
+ cmovb eax,ecx
+ mov [rip+shot_dpi],eax
+ cvtsi2sd xmm0,eax
+ divsd xmm0,[rip+c_sh96]
+ divsd xmm0,[rip+scale]
+ movsd [rbp+_f],xmm0
+ call shot_drop
+ mov eax,[rbp+_u+8]
+ sub eax,[rbp+_u]
+ call .Lsj_dots
+ mov [rip+shot_w],eax
+ mov esi,eax
+ mov eax,[rbp+_u+12]
+ sub eax,[rbp+_u+4]
+ call .Lsj_dots
+ mov [rip+shot_h],eax
+ imul eax,esi
+ mov r13d,eax
+ lea rdx,[r13*4]
+ inv VirtualAlloc,0,rdx,0x3000,4
+ mov [rip+shot_px],rax
+ test rax,rax
+ jz 8f
+ mov rdi,rax
+ mov ecx,r13d
+ or eax,-1
+ rep stosd
+ mov ebx,[rip+vis0]
+4: inv cap_part,rbx,_rc,_p
+ test eax,eax
+ jz 6f
+ inv pg_pixels,rbx
+ test rax,rax
+ jz 8f
+ mov r12,rax
+ call page_px              # where the part begins on the page, in dots
+ call page_xy
+ mov eax,[rbp+_p]
+ sub eax,r8d
+ call .Lsj_dot0
+ mov [rbp+_sx],eax
+ mov eax,[rbp+_p+4]
+ sub eax,r9d
+ call .Lsj_dot0
+ mov [rbp+_sy],eax
+ mov eax,[rbp+_p]          # and in the picture
+ sub eax,[rbp+_u]
+ call .Lsj_dot0
+ mov esi,eax
+ mov eax,[rbp+_p+4]
+ sub eax,[rbp+_u+4]
+ call .Lsj_dot0
+ mov edi,eax
+ mov eax,[rbp+_p+8]        # its size: no more than there is on both
+ sub eax,[rbp+_u]
+ call .Lsj_dot0
+ cmp eax,[rip+shot_w]
+ cmovg eax,[rip+shot_w]
+ sub eax,esi
+ mov ecx,[rip+mk_pw]
+ sub ecx,[rbp+_sx]
+ cmp eax,ecx
+ cmovg eax,ecx
+ mov r13d,eax
+ mov eax,[rbp+_p+12]
+ sub eax,[rbp+_u+4]
+ call .Lsj_dot0
+ cmp eax,[rip+shot_h]
+ cmovg eax,[rip+shot_h]
+ sub eax,edi
+ mov ecx,[rip+mk_ph]
+ sub ecx,[rbp+_sy]
+ cmp eax,ecx
+ cmovg eax,ecx
+ mov r14d,eax
+ test r13d,r13d
+ jle 55f
+ test r14d,r14d
+ jle 55f
+ mov eax,[rip+shot_w]
+ mov r15,rax               # dots in a row of the picture
+ imul rax,rdi
+ add rax,rsi
+ mov rdx,[rip+shot_px]
+ lea r8,[rdx+rax*4]
+ mov r9d,[rip+mk_pw]       # bytes in a row of the page
+ lea r9,[r9+r9*2]
+ mov eax,[rbp+_sy]
+ imul rax,r9
+ mov ecx,[rbp+_sx]
+ lea rcx,[rcx+rcx*2]
+ add rax,rcx
+ lea r10,[r12+rax]
+5: xor ecx,ecx
+ mov rdx,r10
+51: movzx eax,word ptr [rdx]
+ movzx r11d,byte ptr [rdx+2]
+ shl r11d,16
+ or eax,r11d
+ or eax,0xFF000000
+ mov [r8+rcx*4],eax
+ add rdx,3
+ inc ecx
+ cmp ecx,r13d
+ jb 51b
+ add r10,r9
+ lea r8,[r8+r15*4]
+ dec r14d
+ jnz 5b
+55: mov rcx,r12
+ call vfree
+6: inc ebx
+ cmp ebx,[rip+vis1]
+ ja 7f
+ cmp ebx,[rip+npages]
+ jb 4b
+7: call shot_out
+ LEAVE_
+8: call shot_drop
+ STR rcx,"이 쪽을 그림으로 만들지 못했습니다."
+ call message
+ LEAVE_
+.Lsj_dots:                 # eax = client pixels -> eax = dots, one at least
+ call .Lsj_dot0
+ mov ecx,1
+ cmp eax,ecx
+ cmovl eax,ecx
+ ret
+.Lsj_dot0:                 # the same, none is possible
+ cvtsi2sd xmm0,eax
+ mulsd xmm0,[rbp+_f]
+ cvtsd2si eax,xmm0
+ ret
+# cap_paint: rcx = dc: the drag of the capture tool: a frame around it, and a tint over what will be
+#  taken
+PROC cap_paint,64
+ LOC _rc,0
+ LOC _p,16
+ LOC _br,32
+ LOC _old,40
+ mov r12,rcx
+ inv hl_rect,_rc
+ inv CreateSolidBrush,0xFFD9A8
+ mov [rbp+_br],rax
+ inv SelectObject,r12,rax
+ mov [rbp+_old],rax
+ mov ebx,[rip+vis0]
+1: cmp ebx,[rip+vis1]
+ ja 3f
+ cmp ebx,[rip+npages]
+ jae 3f
+ inv cap_part,rbx,_rc,_p
+ test eax,eax
+ jz 2f
+ mov r9d,[rbp+_p+8]
+ sub r9d,[rbp+_p]
+ mov eax,[rbp+_p+12]
+ sub eax,[rbp+_p+4]
+ inv PatBlt,r12,"dword ptr [rbp+_p]","dword ptr [rbp+_p+4]",r9,rax,0xA000C9 # PATAND: what is under it shows
+2: inc ebx
+ jmp 1b
+3: inv SelectObject,r12,[rbp+_old]
+ inv DeleteObject,[rbp+_br]
+ inv frame,r12,_rc,ACCENT,1
+ LEAVE_
 # shot_click: ecx, edx = a press of the capture tool: the picture under it is taken
 PROC shot_click
  mov r12d,ecx
  mov r13d,edx
  inv pick_page,r12,r13
  test eax,eax
- js 9f
+ js 8f
  mov ebx,eax
- inv need_page,rbx
+ inv analyze,rbx           # (a page that cannot be read, or only be looked at: a drag still works)
  test eax,eax
- jz 9f
+ jz 8f
  call pk_user
  call img_at
  test rax,rax

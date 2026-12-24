@@ -1,6 +1,6 @@
 # The whole of uitest.py in parts that run at the same time. Each part has a build, a registry key,
 # a stamp folder, a temporary folder and a hidden desktop of its own: they do not meet, and the
-# settings of the user are not touched. Only the clipboard is shared (test_pick alone uses it).
+# settings of the user are not touched. The tests that copy have a clipboard of their own.
 # python tests/parallel.py [folder for the logs]
 import os,re,sys,shutil,subprocess,tempfile,time,winreg
 root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));N=int(os.environ.get('INKPDF_PARTS','8'))
@@ -9,10 +9,11 @@ def edit(f,*p):
     t=open(f,encoding='utf-8').read()
     for a,b in p: assert a in t,(f,a);t=t.replace(a,b)
     open(f,'w',encoding='utf-8',newline='\n').write(t)
-R=open(os.path.join(root,'tests','uitest.py'),encoding='utf-8').read();line=next(l for l in R.split('\n') if l.startswith('    test_pan();'))
-cost={'test_tooldbl':5,'test_edit':5,'test_panes':5,'test_dock':5,'test_detach':4,'test_tools':4,'test_stamp':4,'test_tabmove':4,'test_find':3,'test_select':4,'test_merge':3,'test_pick':8,'test_rate':3}
-P=[[0,[]] for _ in range(N)]
-for t in sorted(line.strip().split(';'),key=lambda t:-cost.get(t.split('(')[0],2)):
+R=open(os.path.join(root,'tests','uitest.py'),encoding='utf-8').read();line=next(l for l in R.split('\n') if l.strip().startswith('test_pan();'))
+cost={'test_tooldbl':5,'test_edit':5,'test_panes':5,'test_dock':5,'test_detach':4,'test_tools':4,'test_stamp':4,'test_tabmove':4,'test_find':3,'test_select':4,'test_merge':3,'test_rate':3,'test_rich':4,'test_capture':3}
+own=re.findall(r'@alone\ndef (\w+)',R)   # they wait for each other: all in one part
+P=[[0,[]] for _ in range(N)];P[0]=[99,[n+'()' for n in own]]
+for t in sorted((t for t in line.strip().split(';') if t.split('(')[0] not in own),key=lambda t:-cost.get(t.split('(')[0],2)):
     p=min(P,key=lambda p:p[0]);p[0]+=cost.get(t.split('(')[0],2);p[1].append(t)
 def wipe(i):
     k=r'Software\INK PDF part%d'%i
@@ -31,7 +32,7 @@ for i in range(N):
     edit(os.path.join(d,'src','setup.s'),(r'k_app: .asciz "Software\\INK PDF"',r'k_app: .asciz "Software\\%s"'%n))
     edit(os.path.join(d,'src','rate.s'),(r'rt_dir: .asciz "\\INK PDF"',r'rt_dir: .asciz "\\%s"'%n))
     edit(os.path.join(d,'src','stamp.s'),("'P','D','F',0","'P','D','F',' ','p','a','r','t','%d',0"%i))
-    edit(os.path.join(d,'tests','uitest.py'),(r"r'Software\INK PDF'",r"r'Software\%s'"%n),(r'%APPDATA%\INK PDF',r'%%APPDATA%%\%s'%n),(r'%LOCALAPPDATA%\INK PDF',r'%%LOCALAPPDATA%%\%s'%n),('InkPdfTest','InkPdfTest%d'%i),(line,'    '+';'.join(P[i][1])))
+    edit(os.path.join(d,'tests','uitest.py'),(r"r'Software\INK PDF'",r"r'Software\%s'"%n),(r'%APPDATA%\INK PDF',r'%%APPDATA%%\%s'%n),(r'%LOCALAPPDATA%\INK PDF',r'%%LOCALAPPDATA%%\%s'%n),('InkPdfTest','InkPdfTest%d'%i),(line,'        '+';'.join(P[i][1])))
     B.append(subprocess.Popen(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',os.path.join(d,'build.ps1')],stdout=subprocess.DEVNULL))
 assert all(b.wait()==0 for b in B),'build failed'
 env=dict(os.environ,PYTHONIOENCODING='utf-8');env.pop('INKPDF_OUT',None);F=[open(os.path.join(logs,'part%d.log'%i),'w',encoding='utf-8') for i in range(N)]

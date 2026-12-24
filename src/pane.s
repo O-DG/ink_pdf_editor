@@ -990,6 +990,9 @@ pn_tpack:                  # the tools -> pn_tnow (18 numbers, the installed fon
  mov eax,[rip+pen_sz]
  mov [rdx+64],eax
  mov eax,[rip+shot_file]   # (with whether a capture goes to a file too)
+ mov ecx,[rip+rt_keep]      # (and whether Ctrl+C keeps the looks)
+ shl ecx,8
+ or eax,ecx
  shl eax,8
  or eax,[rip+hl_style]
  mov [rdx+68],eax
@@ -1184,6 +1187,8 @@ PROC pn_copy
  mov [rip+hl_style],eax
  movzx eax,byte ptr [rdx+69]
  mov [rip+shot_file],eax
+ movzx eax,byte ptr [rdx+70]
+ mov [rip+rt_keep],eax
  .irp o,0,16,32,48
  movups xmm0,[rdx+72+\o]
  movups [rip+tx_fname+\o],xmm0

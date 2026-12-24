@@ -91,7 +91,7 @@ fl_names: .skip FL_MAX*64  # the installed fonts, UTF-16 faces, sorted
 fl_tmp: .skip 64
 fl_list: .skip (NFONT+FL_MAX)*4 # the rows: font_face index, or NFONT + installed
 fl_src: .skip (NFONT+FL_MAX)*4  # all of them, before the search
-fl_pdf: .skip 64
+fl_pdf: .skip 340
 .text
 
 # ---- keeping it -------------------------------------------------------------------------
@@ -131,6 +131,7 @@ PROC tp_load               # at start
  inv reg_getd,+k_app,rdx,0
  and eax,1
  mov [rip+shot_file],eax
+ call rt_kload
  STR rdx,"TextSize"
  inv reg_getd,+k_app,rdx,14
  cmp eax,4
@@ -193,7 +194,7 @@ tx_hasbold:
 2: lea rcx,[rip+font_bold]
  movzx eax,byte ptr [rcx+rax]
  ret
-.Lpn_inst:                 # an installed font: its letters and digits (else a name of ours)
+.Lpn_inst:                 # an installed font: its letters and digits, others as #XX (else a name of ours)
  lea rcx,[rip+tx_fname]
  lea rdx,[rip+fl_pdf]
 .Lpn_ch:
@@ -201,7 +202,30 @@ tx_hasbold:
  add rcx,2
  test eax,eax
  jz .Lpn_end
- lea r8d,[rax-48]
+ cmp eax,0x80
+ jb 3f
+ lea r9,[rip+hexdig]       # as UTF-8, so a copy finds the font again
+ cmp eax,0x800
+ jb 2f
+ mov r8d,eax
+ shr r8d,12
+ or r8d,0xE0
+ call .Lpn_hex
+ mov r8d,eax
+ shr r8d,6
+ and r8d,63
+ or r8d,0x80
+ jmp 21f
+2: mov r8d,eax
+ shr r8d,6
+ or r8d,0xC0
+21: call .Lpn_hex
+ mov r8d,eax
+ and r8d,63
+ or r8d,0x80
+ call .Lpn_hex
+ jmp .Lpn_more
+3: lea r8d,[rax-48]
  cmp r8d,9
  jbe .Lpn_put
  mov r8d,eax
@@ -212,7 +236,8 @@ tx_hasbold:
 .Lpn_put:
  mov [rdx],al
  inc rdx
- lea rax,[rip+fl_pdf+48]
+.Lpn_more:
+ lea rax,[rip+fl_pdf+300]
  cmp rdx,rax
  jb .Lpn_ch
 .Lpn_end:
@@ -222,6 +247,18 @@ tx_hasbold:
  jne .Lpn_ret
  lea rax,[rip+fl_pdf_def]
 .Lpn_ret:
+ ret
+.Lpn_hex:                  # r8b -> #XX at rdx
+ mov byte ptr [rdx],'#'
+ mov r10d,r8d
+ shr r10d,4
+ and r10d,15
+ mov r10b,[r9+r10]
+ mov [rdx+1],r10b
+ and r8d,15
+ mov r8b,[r9+r8]
+ mov [rdx+2],r8b
+ add rdx,3
  ret
 .section .rdata,"dr"
 fl_pdf_def: .asciz "InkFont"

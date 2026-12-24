@@ -1053,6 +1053,7 @@ PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag, r9d = fo
  jnz .Lfb_fok
  mov dword ptr [rip+fb_face],0
 .Lfb_fok:
+ mov dword ptr [rip+fb_bold],0
  mov r14d,400
  cmp dword ptr [rbp+_bold],0
  je 2f
@@ -1063,6 +1064,7 @@ PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag, r9d = fo
  test eax,eax
  jz 2f
  mov r14d,700
+ mov dword ptr [rip+fb_bold],1
 2: mov eax,[rip+fb_face]
  call tx_face
  inv mkfont,rax,2048,r14
@@ -1389,7 +1391,10 @@ PROC fb_build,0x90         # rcx = text, edx = length, r8d = bold flag, r9d = fo
  call tx_pdfname
  mov rdx,rax
  call wstr
- add rsp,40
+ cmp dword ptr [rip+fb_bold],0 # (so a copy knows it was bold)
+ je 1f
+ WS "-Bold"
+1: add rsp,40
  ret
 PROC fb_write              # the five font objects
  mov ebx,[rip+fb_num]

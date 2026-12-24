@@ -1541,13 +1541,28 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
 22: cmp al,[rcx+rdx]
  je 23f
  inc edx
- cmp edx,3
+ cmp edx,4
  jb 22b
  jmp 3f
 23: call .Lep_ctrl
  jns 3f
+ cmp edx,3
+ je 24f
  add edx,47
  inv command,rdx
+ jmp 7f
+24: call .Lep_shift        # Ctrl+V: with its looks on the page, or the text alone in the box
+ mov ecx,0
+ js 25f
+ inv GetKeyState,18
+ mov ecx,1
+ test ax,ax
+ js 25f
+ mov ecx,[rip+rt_keep]
+25: call rt_boxkey
+ test eax,eax
+ jnz 7f
+ inv SendMessageW,rbx,0x302,0,0 # WM_PASTE
  jmp 7f
 3: cmp edi,13
  jne 8f
@@ -1560,6 +1575,8 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
  cmp edi,2                 # the characters of Ctrl+B / I / U
  je 41f
  cmp edi,9
+ je 41f
+ cmp edi,0x16              # (and of Ctrl+V, done already)
  je 41f
  cmp edi,0x15
  jne 42f
@@ -1578,7 +1595,7 @@ PROC editproc,16           # subclassed EDIT: Enter commits, Shift+Enter breaks,
  LEAVE_
 8: inv CallWindowProcW,[rip+oldeditproc],rbx,rsi,rdi,[rbp+_l]
  LEAVE_
-.Lep_keys: .ascii "BIU"
+.Lep_keys: .ascii "BIUV"
 .Lep_ctrl:                 # SF set when Ctrl is down
  push rdx
  sub rsp,32
@@ -1707,6 +1724,11 @@ PROC command               # ecx = id
 25: cmp ebx,79             # Ctrl+V: the copied objects again
  jne 26f
  call pk_paste
+ jmp 9f
+26: lea eax,[rbx-130]      # copy and paste, with the looks of the text or without
+ cmp eax,5
+ ja 26f
+ inv rt_cmd,rbx
  jmp 9f
 26: cmp ebx,80             # Ctrl+A: everything of the page in view
  jne 27f
@@ -2917,11 +2939,11 @@ PROC paint_overlay,64      # rcx = dc
  call .Lov_free
 4: cmp dword ptr [rip+drag],D_HIGH
  jne 5f
- inv hl_rect,_rc
- mov esi,0xA000C9          # PATAND: here light blue, for what a capture takes
- mov dword ptr [rip+ed_color],0xFFD9A8
  cmp dword ptr [rip+mode],M_CAP
- je 42f
+ jne 40f
+ inv cap_paint,r12
+ jmp 5f
+40: inv hl_rect,_rc
  mov esi,0xA000C9          # PATAND: a highlight shows what is under it
  cmp dword ptr [rip+mode],M_MASK
  jne 41f
@@ -3291,7 +3313,9 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  test eax,eax
  jz 5b                     # outside the paper: pan
  jmp 9f
-7: inv pick_page,r12,r13
+7: cmp dword ptr [rip+mode],M_CAP # a capture may begin beside the paper, and take what cannot be edited
+ je 71f
+ inv pick_page,r12,r13
  test eax,eax
  js 5b                     # outside the paper the pen tools pan as well
  mov [rip+pen_page],eax
@@ -3299,7 +3323,7 @@ PROC on_ldown              # ecx, edx, r8d = MK_ flags
  call need_page
  test eax,eax
  jz 9f
- mov [rip+dragx],r12d
+71: mov [rip+dragx],r12d
  mov [rip+dragy],r13d
  mov [rip+curx],r12d
  mov [rip+cury],r13d
@@ -3841,8 +3865,12 @@ PROC on_key                # ecx = virtual key
  mov esi,0x100
  inv GetKeyState,16
  test ax,ax
- jns 2f
+ jns 13f
  or esi,0x200
+13: inv GetKeyState,18
+ test ax,ax
+ jns 2f
+ or esi,0x400
 2: test esi,esi           # Shift without Ctrl: Shift+key first, then the key alone
  jnz 21f
  inv GetKeyState,16
@@ -3854,7 +3882,11 @@ PROC on_key                # ecx = virtual key
 3: movzx eax,word ptr [rdi]
  test eax,eax
  jnz 31f
- cmp esi,0x200             # not found with Shift: as before, without
+ btr esi,10                # not found with Alt: without it
+ jnc 32f
+ lea rdi,[rip+keymap]
+ jmp 3b
+32: cmp esi,0x200         # not found with Shift: as before, without
  jb 9f
  test esi,0x100
  jnz 9f

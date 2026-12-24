@@ -18,6 +18,7 @@ tl_gen: .long 0
 tl_on: .long 0
 tl_page: .long 0
 tl_len: .long 0
+tl_run: .long 0
  .p2align 3
 tl_rc: .double 0,0,0,0      # user space
 ms_n: .long 0              # objects chosen together: their stream numbers on page ms_page
@@ -53,6 +54,14 @@ tl_valid:
 # tl_pick: rax = run under the pointer on page an_page: its line is chosen
 PROC tl_pick
  mov rcx,rax
+ xor edx,edx               # its place in the list, to find it again
+ lea r8,[rip+runlist]
+1: cmp [r8+rdx*8],rax
+ je 11f
+ inc edx
+ cmp edx,[rip+nruns]
+ jb 1b
+11: mov [rip+tl_run],edx
  call group                # grpbox, grptext, grplen
  mov dword ptr [rip+hov_on],0
  mov eax,[rip+an_page]
@@ -135,32 +144,26 @@ PROC clip_open
  inv Sleep,20
  jmp 2b
 3: LEAVE_
-# tl_copy (Ctrl+C): the chosen line to the clipboard
+# tl_copy (Ctrl+C): the chosen line to the clipboard, with its looks when rt_want is set
 PROC tl_copy
  call tl_valid
  test eax,eax
  jz 9f
- mov ebx,[rip+tl_len]
- lea edx,[rbx*2+2]
- inv GlobalAlloc,2,rdx     # GMEM_MOVEABLE
- test rax,rax
- jz 9f
- mov r12,rax
- inv GlobalLock,r12
- mov rdi,rax
- lea rsi,[rip+tl_text]
- mov ecx,ebx
- rep movsw
- mov word ptr [rdi],0
- inv GlobalUnlock,r12
- call clip_open
+ mov ebx,[rip+tl_page]
+ inv need_page,rbx
  test eax,eax
- jz 8f
- inv EmptyClipboard
- inv SetClipboardData,13,r12 # CF_UNICODETEXT: the clipboard owns it now
- inv CloseClipboard
- LEAVE_
-8: inv GlobalFree,r12
+ jz 9f
+ mov eax,[rip+tl_run]
+ cmp eax,[rip+nruns]
+ jae 9f
+ lea rdx,[rip+runlist]
+ mov rcx,[rdx+rax*8]
+ call group
+ mov dword ptr [rip+hov_on],0
+ mov dword ptr [rip+rt_one],1
+ inv rt_take,+grp,"dword ptr [rip+grpn]",rbx
+ mov dword ptr [rip+rt_one],0
+ inv rt_clip,0
 9: LEAVE_
 
 # band_start: ecx, edx = where a drag on an empty place began
@@ -588,6 +591,11 @@ ms_toggle:
 
 # pk_copy (Ctrl+C): the chosen line as text, chosen text and pictures, and the chosen objects
 PROC pk_copy
+ mov eax,[rip+rt_keep]
+ mov [rip+rt_want],eax
+ call pk_copyw
+ LEAVE_
+PROC pk_copyw              # the same, with the looks of the text when rt_want is set
  call tl_valid
  test eax,eax
  jz 2f
@@ -710,7 +718,7 @@ PROC pk_dup
  call pk_pasteob
 9: LEAVE_
 
-# pk_paste (Ctrl+V): the copied objects, or a picture that came to the clipboard after them
+# pk_paste (Ctrl+V): the copied objects, or the text or picture that came to the clipboard after them
 PROC pk_paste
  cmp dword ptr [rip+cp_n],0
  je 2f
@@ -720,7 +728,10 @@ PROC pk_paste
  call GetClipboardSequenceNumber
  cmp eax,[rip+cp_seq]
  je 3f
-2: call shot_paste
+2: inv rt_paste,"dword ptr [rip+rt_keep]"
+ test eax,eax
+ jnz 9f
+ call shot_paste
  test eax,eax
  jnz 9f
  cmp dword ptr [rip+cp_n],0
@@ -961,7 +972,6 @@ cs_gen: .long -1
  .p2align 4
 cs_r: .skip CS_MAX*32
 cs_sel: .skip 2048*8
-cs_text: .skip 0x10000*2
 .text
 # cs_valid: -> eax = 1 when rectangles are chosen on the document shown
 cs_valid:
@@ -1111,7 +1121,8 @@ cs_before:
  subsd xmm0,[rdx+R_Y0]
  movapd xmm1,xmm0
  andpd xmm1,[rip+absmask]
- movsd xmm2,[rax+R_SIZE]
+ movsd xmm2,[rax+R_SIZE]   # (the larger: a raised figure is on the line of its text)
+ maxsd xmm2,[rdx+R_SIZE]
  mulsd xmm2,[rip+cs_half]
  ucomisd xmm1,xmm2
  jbe 1f
@@ -1271,97 +1282,10 @@ PROC cs_copy
  mov [r8+rdi*8],rsi
  inc ebx
  jmp 5b
-6: xor r14d,r14d
- xor ebx,ebx
- lea r15,[rip+cs_text]
-7: cmp ebx,r12d
- jae 8f
- lea r8,[rip+cs_sel]
- mov rsi,[r8+rbx*8]
- test ebx,ebx
- jz 75f
- mov rdx,[r8+rbx*8-8]
- movsd xmm0,[rsi+R_Y0]
- subsd xmm0,[rdx+R_Y0]
- andpd xmm0,[rip+absmask]
- movsd xmm1,[rsi+R_SIZE]
- mulsd xmm1,[rip+cs_half]
- ucomisd xmm0,xmm1
- jbe 71f
- test r14d,r14d             # another line
- jz 75f
- mov word ptr [r15+r14*2],13
- mov word ptr [r15+r14*2+2],10
- add r14d,2
- jmp 75f
-71: movsd xmm0,[rsi+R_X0]  # the same line: a blank for a gap
- subsd xmm0,[rdx+R_X1]
- movsd xmm1,[rsi+R_SIZE]
- mulsd xmm1,[rip+c018]
- ucomisd xmm0,xmm1
- jbe 75f
- test r14d,r14d
- jz 75f
- cmp word ptr [r15+r14*2-2],32
- je 75f
- mov word ptr [r15+r14*2],32
- inc r14d
-75: mov ecx,[rsi+R_LEN]
- mov r8,[rsi+R_TEXT]
- lea eax,[r14+rcx]
- cmp eax,0xFFF0
- jae 8f
-76: test ecx,ecx
- jz 77f
- mov ax,[r8]
- mov [r15+r14*2],ax
- add r8,2
- inc r14d
- dec ecx
- jmp 76b
-77: inc ebx
- jmp 7b
-8: mov word ptr [r15+r14*2],0
- xor ebx,ebx
- test r14d,r14d
- jz 81f
- lea edx,[r14*2+2]
- inv GlobalAlloc,2,rdx
- test rax,rax
- jz 81f
- mov rbx,rax
- inv GlobalLock,rbx
- mov rdi,rax
- lea rsi,[rip+cs_text]
- mov ecx,r14d
- rep movsw
- mov word ptr [rdi],0
- inv GlobalUnlock,rbx
-81: test r13d,r13d
- jz 82f
+6: inv rt_take,+cs_sel,r12,"dword ptr [rip+cs_page]"
+ xor eax,eax
+ test r13d,r13d
+ jz 7f
  call cs_bitmap
- mov r13,rax
- jmp 83f
-82: xor r13d,r13d
-83: mov rax,rbx
- or rax,r13
- jz 9f
- call clip_open
- test eax,eax
- jz 88f
- inv EmptyClipboard
- test rbx,rbx
- jz 84f
- inv SetClipboardData,13,rbx
-84: test r13,r13
- jz 85f
- inv SetClipboardData,8,r13   # CF_DIB
-85: inv CloseClipboard
- LEAVE_
-88: test rbx,rbx
- jz 89f
- inv GlobalFree,rbx
-89: test r13,r13
- jz 9f
- inv GlobalFree,r13
+7: inv rt_clip,rax
 9: LEAVE_

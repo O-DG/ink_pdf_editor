@@ -58,6 +58,7 @@
 .set R_SIZE,184
 .set R_UX,192
 .set R_UY,200
+.set R_TR,100              # text render mode (dword)
 .set R_A0,208
 .set R_A1,216
 .set R_BOX,224
@@ -956,6 +957,8 @@ PROC run_end,0x40
  LOC _mm,0
  mov rbx,[rip+cur_run]
  mov [rbx+R_OPE],rsi
+ mov eax,[rip+gs_cur+G_TR]
+ mov [rbx+R_TR],eax
  mov rax,[rip+gs_cur+G_TFS]
  mov [rbx+R_TFS],rax
  mov rax,[rip+gs_cur+G_TC]
