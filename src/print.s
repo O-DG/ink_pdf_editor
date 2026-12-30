@@ -56,23 +56,15 @@ PROC jb_begin
  inv EnableWindow,[rip+jb_root],0
  LEAVE_
 # jb_step: rcx = UTF-8 format, edx, r8d = its numbers -> eax = 0 when the user gave up
-PROC jb_step,48
- LOC _msg,0
+PROC jb_step
  mov esi,edx
  mov edi,r8d
  call u8w
  inv wsprintfW,+statbuf,rax,rsi,rdi
  inv SetDlgItemTextW,[rip+jb_wnd],201,+statbuf
-2: inv PeekMessageW,_msg,[rip+jb_wnd],0,0,1
- test eax,eax
- jz 3f
- inv IsDialogMessageW,[rip+jb_wnd],_msg
- test eax,eax
- jnz 2b
- inv TranslateMessage,_msg
- inv DispatchMessageW,_msg
- jmp 2b
-3: mov eax,1
+ mov qword ptr [rip+bz_last],0
+ call bz_go                # the messages (busy.s)
+ mov eax,1
  sub eax,[rip+jb_stop]
  LEAVE_
 PROC jb_end

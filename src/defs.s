@@ -160,6 +160,12 @@
  pop rbp
  ret
 .endm
+.macro BZ_BEAT            # in a loop that may run for long (busy.s); no register changes
+ dec dword ptr [rip+bz_cnt]
+ jns .Lbeat\@
+ call bz_beat
+.Lbeat\@:
+.endm
 # key lookup helpers: rax = dict value -> rax = raw / resolved value pointer or 0
 .macro DGET k
  lea rdx,[rip+k_\k]
@@ -239,3 +245,9 @@ k_\k: .asciz "\k"
 .set DK_TOP,4
 .set DK_BOTTOM,5
 .set DK_STAY,6             # nothing happens (over itself)
+# busy.s: work that takes long
+.set BZ_SHOW,400
+.set BZ_EVERY,40
+.set BZ_CAN,1              # flags of bz_begin: can be given up (Esc, the button)
+.set BZ_LOCK,2             # text and bar stay those of this work, whatever happens inside it (bz_step moves the bar)
+.set BZ_KEYS,4             # a key pressed ends it, and is not lost (looking for words while they are typed)

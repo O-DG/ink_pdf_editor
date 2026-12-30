@@ -203,9 +203,12 @@ PROC wattr
 
 # write_tree: [ordlist] (leaf indices, [ordn] of them) becomes the page tree
 PROC write_tree
+ STR rcx,"쪽 순서를 쓰는 중"
+ call bz_say
  xor ebx,ebx               # pages that hang elsewhere move below the root
 2: cmp ebx,[rip+ordn]
  jae 5f
+ inv bz_tick,rbx,"dword ptr [rip+ordn]"
  lea rax,[rip+ordlist]
  mov eax,[rax+rbx*4]
  call leaf_ptr
@@ -419,15 +422,17 @@ im_push:                   # edx = number, r8d = leaf + 1 or 0: queue it -> eax 
 
 PROC im_file,16            # rcx = path: copy all pages of that file, append them to [leafs]
  LOC _size,0
- LOC _got,8
  mov rbx,rcx
  mov [rip+im_name],rcx
- inv CreateFileW,rbx,0x80000000,7,0,3,0x08000000,0
- mov r12,rax
- cmp rax,-1
- je .Lif_read
- inv GetFileSizeEx,r12,_size
- mov rsi,[rbp+_size]
+ STR rcx,"파일을 읽는 중"
+ call bz_say
+ mov [rip+io_path],rbx
+ inv io_run,+io_open
+ test eax,eax
+ jz .Lif_read
+ mov r12,[rip+io_h]
+ mov rsi,[rip+io_size]
+ mov [rbp+_size],rsi
  mov rax,DOCRESERVE/4
  cmp rsi,rax
  ja .Lif_close
@@ -438,23 +443,11 @@ PROC im_file,16            # rcx = path: copy all pages of that file, append the
  mov [rip+src_buf],rax
  test rax,rax
  jz .Lif_mem
- mov rdi,rax
- add rsi,rax               # end
-2: mov r8,rsi
- sub r8,rdi
- jz 3f
- mov eax,0x10000000
- cmp r8,rax
- cmova r8,rax
- inv ReadFile,r12,rdi,r8,_got,0
+ mov [rip+io_buf],rax
+ mov [rip+io_all],rsi
+ inv io_run,+io_read
  test eax,eax
- jz .Lif_close
- mov eax,[rbp+_got]
- test eax,eax
- jz .Lif_close
- add rdi,rax
- jmp 2b
-3: inv CloseHandle,r12
+ jz .Lif_read
  inv VirtualAlloc,0,MAXOBJ*16,0x3000,4
  mov [rip+src_tab],rax
  test rax,rax
@@ -530,10 +523,13 @@ PROC im_file,16            # rcx = path: copy all pages of that file, append the
  mov [rsi+L_PARENT],eax
  inc ebx
  jmp 7b
-9: xor ebx,ebx             # write the queue; it grows with every new reference
+9: STR rcx,"파일을 합치는 중"
+ call bz_say
+ xor ebx,ebx               # write the queue; it grows with every new reference
 .Lif_next:
  cmp ebx,[rip+im_qn]
  jae .Lif_done
+ inv bz_tick,rbx,"dword ptr [rip+objmax]"
  mov rax,[rip+im_map]
  mov r12d,[rax+rbx*8+MAXOBJ*4]
  mov r13d,[rax+rbx*8+MAXOBJ*4+4]

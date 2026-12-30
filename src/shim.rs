@@ -16,6 +16,7 @@ core::arch::global_asm!(
     include_str!("stamp.s"),
     include_str!("color.s"),
     include_str!("tabs.s"),
+    include_str!("busy.s"),
     include_str!("upcard.s"),
     include_str!("rate.s"),
     include_str!("update.s"),

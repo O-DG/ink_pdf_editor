@@ -253,6 +253,7 @@ PROC eb_close
  LEAVE_
 # eb_room: rcx = bytes wanted (up to 1 MB) -> rax = where they go; the buffer is that much longer
 PROC eb_room
+ BZ_BEAT
  mov rbx,[rip+eb]
  mov rsi,rcx
 1: mov rax,[rbx+8]
@@ -435,6 +436,7 @@ PROC xt
 # ---- the zip --------------------------------------------------------------------------------
 PROC ex_write,16           # rcx = bytes, rdx = how many: to the file
  LOC _n,0
+ BZ_BEAT
  mov rsi,rcx
  mov rbx,rdx
  test rbx,rbx
@@ -1187,6 +1189,7 @@ PROC ex_hide               # (guarded) every page starts with "3 Tr": text that 
  xor r13d,r13d
 2: cmp r13d,[rip+npages]
  jae 9f
+ BZ_BEAT
  inv page_find,r13
  inc r13d
  mov eax,[rip+pg_num]

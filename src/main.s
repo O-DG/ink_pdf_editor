@@ -173,6 +173,7 @@ PROC start,128
  jmp 2b
 24: inv TranslateMessage,_msg
  inv DispatchMessageW,_msg
+ call bz_reset
  jmp 2b
 3: inv ExitProcess,0
 
@@ -242,7 +243,10 @@ PROC message               # rcx = UTF-8 text
  mov rbx,rax
  STR rcx,"INK PDF"
  call u8w
- inv MessageBoxW,[rip+hwnd],rbx,rax,0x30
+ mov rsi,rax
+ call bz_close
+ inv MessageBoxW,[rip+hwnd],rbx,rsi,0x30
+ call bz_again
 9: LEAVE_
 PROC set_title,16
  cmp dword ptr [rip+npages],0
@@ -799,21 +803,23 @@ PROC close_doc
  call set_view
  inv LeaveCriticalSection,+g_lock
  LEAVE_
-PROC open_path,32          # rcx = UTF-16 path
- LOC _size,0
- LOC _got,8
+PROC open_path             # rcx = UTF-16 path
  mov rbx,rcx
- inv CreateFileW,rbx,0x80000000,7,0,3,0x08000000,0
- mov r12,rax
- cmp rax,-1
- je .Lop_fail
- inv GetFileSizeEx,r12,_size
- mov rax,[rbp+_size]
+ STR rcx,"파일을 읽는 중"
+ inv bz_begin,rcx,BZ_CAN
+ mov [rip+io_path],rbx
+ inv io_run,+io_open       # on another thread: the place may be slow, or not there any more
+ test eax,eax
+ jz .Lop_fail
+ mov r12,[rip+io_h]
+ mov r13,[rip+io_size]
  mov rcx,DOCRESERVE/2
- cmp rax,rcx
+ cmp r13,rcx
  ja .Lop_close
- test rax,rax
+ test r13,r13
  jz .Lop_close
+ cmp dword ptr [rip+bz_stop],0
+ jne .Lop_close
  call close_doc
  inv lstrcpynW,+filepath,rbx,1024
  mov rdx,[rip+doccommit]
@@ -823,27 +829,17 @@ PROC open_path,32          # rcx = UTF-16 path
 2: mov rax,[rip+docbuf]
  mov [rip+doccommit],rax
  mov [rip+wp],rax
- mov rcx,[rbp+_size]
- add rcx,64
+ mov [rip+io_buf],rax
+ mov [rip+io_all],r13
+ lea rcx,[r13+64]
  call doc_ensure
- xor r13d,r13d
-3: mov r8,[rbp+_size]      # read in chunks
- sub r8,r13
- jz 4f
- mov eax,0x10000000
- cmp r8,rax
- cmova r8,rax
- mov rdx,[rip+docbuf]
- add rdx,r13
- inv ReadFile,r12,rdx,r8,_got,0
+ inv io_run,+io_read
  test eax,eax
- jz .Lop_close
- mov eax,[rbp+_got]
- test eax,eax
- jz .Lop_close
- add r13,rax
- jmp 3b
-4: inv CloseHandle,r12
+ jz .Lop_fail
+ and dword ptr [rip+bz_flags],~BZ_CAN # from here on it cannot be broken off
+ call bz_close
+ STR rcx,"문서를 여는 중"
+ call bz_say
  mov [rip+doclen],r13
  mov [rip+hist],r13
  call seal_doc
@@ -869,6 +865,7 @@ PROC open_path,32          # rcx = UTF-16 path
  call set_title
  inv rc_add,+filepath      # on the empty window's list
  mov eax,1
+ call bz_end
  LEAVE_
 .Lop_bad:
  cmp eax,0x8007052B        # ERROR_WRONG_PASSWORD
@@ -880,14 +877,16 @@ PROC open_path,32          # rcx = UTF-16 path
 .Lop_close:
  inv CloseHandle,r12
 .Lop_fail:
+ cmp dword ptr [rip+bz_stop],0 # given up: nothing to explain
+ jne 7f
  STR rcx,"파일을 읽을 수 없습니다."
 6: call message
+7: call bz_end
  call set_title
  call redraw
  xor eax,eax
  LEAVE_
-PROC save_file,16          # rcx = path -> eax = 1 on success
- LOC _got,0
+PROC save_file             # rcx = path -> eax = 1 on success
  mov rbx,rcx
  cmp dword ptr [rip+npages],0
  je 8f
@@ -895,33 +894,9 @@ PROC save_file,16          # rcx = path -> eax = 1 on success
  STR rcx,".ink~"
  call u8w
  inv lstrcatW,+tmppath,rax
- inv CreateFileW,+tmppath,0x40000000,0,0,2,0x80,0
- cmp rax,-1
- je 8f
- mov r12,rax
- xor r13d,r13d
-2: mov r8,[rip+doclen]
- sub r8,r13
- jz 3f
- mov eax,0x10000000
- cmp r8,rax
- cmova r8,rax
- mov r14,r8
- mov rdx,[rip+docbuf]
- add rdx,r13
- inv WriteFile,r12,rdx,r8,_got,0
+ inv io_save,+tmppath,rbx
  test eax,eax
- jz 7f
- mov eax,[rbp+_got]
- cmp rax,r14
- jne 7f
- add r13,rax
- jmp 2b
-3: inv FlushFileBuffers,r12
- inv CloseHandle,r12
- inv MoveFileExW,+tmppath,rbx,9 # replace, write-through
- test eax,eax
- jz 75f
+ jz 8f
  lea rax,[rip+filepath]
  cmp rax,rbx
  je 4f
@@ -934,8 +909,6 @@ PROC save_file,16          # rcx = path -> eax = 1 on success
  inv rc_add,+filepath
  mov eax,1
  LEAVE_
-7: inv CloseHandle,r12
-75: inv DeleteFileW,+tmppath
 8: STR rcx,"저장하지 못했습니다. 다른 이름으로 저장해 보세요."
  call message
  xor eax,eax
@@ -1036,7 +1009,9 @@ PROC analyze
  jne 2f
  mov eax,[rip+an_ok]
  LEAVE_
-2: mov dword ptr [rip+an_ok],0
+2: STR rcx,"쪽의 내용을 읽는 중"
+ inv bz_begin,rcx,0
+ mov dword ptr [rip+an_ok],0
  mov [rip+an_page],ebx
  mov dword ptr [rip+hov_on],0
  cmp dword ptr [rip+ix_ok],0
@@ -1063,6 +1038,7 @@ PROC analyze
 9: mov eax,[rip+errcode]
  mov [rip+an_err],eax
  mov eax,[rip+an_ok]
+ call bz_end
  LEAVE_
 PROC need_page             # ecx = page: analyze, explain a failure
  call analyze
@@ -1074,6 +1050,8 @@ PROC need_page             # ecx = page: analyze, explain a failure
  xor eax,eax
 2: LEAVE_
 PROC doc_changed           # the buffer holds another revision: reload. eax = HRESULT
+ STR rcx,"바뀐 문서를 여는 중"
+ inv bz_begin,rcx,0
  inv EnterCriticalSection,+g_lock
  mov dword ptr [rip+hold],1 # no rendering until the new layout is known
  inc dword ptr [rip+docgen]
@@ -1102,6 +1080,7 @@ PROC doc_changed           # the buffer holds another revision: reload. eax = HR
  inv LeaveCriticalSection,+g_lock
  call view_changed
  mov eax,ebx
+ call bz_end
  LEAVE_
 hist_ptr:                  # -> rax = entry of the current revision {len, 16 bytes}
  mov eax,[rip+hist_i]
@@ -1113,6 +1092,16 @@ hist_ptr:                  # -> rax = entry of the current revision {len, 16 byt
 # do_edit: rax = editing function, rcx/rdx = its arguments, [ed_struct] = 1 when it
 #          changes the page order. eax = 1 on success
 PROC do_edit
+ mov rbx,rax
+ mov rsi,rcx
+ mov rdi,rdx
+ mov r12,r8
+ STR rcx,"변경 내용을 적용하는 중"
+ inv bz_begin,rcx,0
+ mov rax,rbx
+ mov rcx,rsi
+ mov rdx,rdi
+ mov r8,r12
  call guard
  test eax,eax
  jnz 2f
@@ -1124,6 +1113,7 @@ PROC do_edit
  call err_message
  mov qword ptr [rip+im_name],0
  xor eax,eax
+ call bz_end
  LEAVE_
 2: mov eax,[rip+hist_i]    # a new revision; forget redo entries
  cmp eax,[rip+saved_i]
@@ -1169,6 +1159,7 @@ PROC do_edit
  call set_title
  call redraw
  mov eax,esi
+ call bz_end
  LEAVE_
 PROC undo
  mov eax,[rip+hist_i]
@@ -3141,7 +3132,9 @@ PROC on_paint,112
  inv pan_paint,rbx
  inv ph_paint,rbx
  jmp 3f
-2: inv rc_paint,rbx          # the files opened last
+2: cmp dword ptr [rip+bz_on],0 # a file is on its way
+ jne 3f
+ inv rc_paint,rbx          # the files opened last
  mov esi,eax
  inv SelectObject,rbx,[rip+font_big]
  inv SetTextColor,rbx,0x7A726C
@@ -3917,6 +3910,9 @@ PROC wndproc,0x120
  movsx r13d,r9w            # client coordinates of mouse messages
  mov r14d,r9d
  sar r14d,16
+ cmp dword ptr [rip+bz_in],0 # looked at in the middle of long work (busy.s)
+ jne .Lwp_busy
+.Lwp_all:
  .macro MSG id,lbl
  cmp esi,\id
  je \lbl
@@ -3973,6 +3969,21 @@ PROC wndproc,0x120
  MSG 0x801E,.Lwp_pinfo
  MSG 0x801F,.Lwp_tpclose
  MSG 0x204,.Lwp_rdown
+ jmp .Lwp_def
+.Lwp_busy:                 # nothing that touches the document: those messages come again afterwards
+ cmp esi,0x0F              # drawn afterwards
+ je .Lwp_zero
+ cmp esi,0x10              # not now
+ je .Lwp_zero
+ cmp esi,0x8018
+ je .Lwp_zero
+ .irp n,5,0x111,0x113,0x233,0x8002,0x8011,0x8012,0x8013,0x8014,0x8015,0x8016,0x801A,0x801B,0x801C,0x801D,0x801F
+ cmp esi,\n
+ je 2f
+ .endr
+ jmp .Lwp_all
+2: inv PostMessageW,rbx,rsi,rdi,r12
+ jmp .Lwp_zero
 .Lwp_actapp:               # another program comes forward: the tool options go, once it stays there
  test edi,edi
  jnz .Lwp_def

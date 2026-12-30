@@ -1651,6 +1651,67 @@ def test_rich():
         r=[l for l in M_lines(f) if any('Plain' in s for s in l[1])] if looks(f) is not None else None;ok(peek(a,'rt_okind')==1 and (r is None or (len(r)==1 and abs(r[0][0][1])==1)),'a page turned a quarter: upright as it is seen (%s)'%r)
         if r is not None: import pymupdf as M;pg=M.open(f)[0];q=pg.search_for('Plain')[0]*pg.rotation_matrix;ok(q.width>q.height,'its words run across the page (%s)'%q)
     finally: a.kill()
+def bigdoc(name,pages=0,mb=0,word={}):  # many pages with text in a tree of two levels (size and turn come from above), or a few large pieces
+    import zlib
+    b=bytearray(b'%PDF-1.4\n');o={}
+    def obj(i,s): o[i]=len(b);b.extend(b'%d 0 obj\n'%i+s+b'\nendobj\n')
+    def stm(i,d): obj(i,b'<< /Length %d >>\nstream\n'%len(d)+d+b'\nendstream')
+    obj(1,b'<< /Type /Catalog /Pages 2 0 R >>');obj(3,b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');n=4;tops=[];pages=pages or 3
+    for k in range(mb): stm(n,os.urandom(1<<20));n+=1
+    for g0 in range(0,pages,50):
+        top=n;n+=1;kids=[]
+        for i in range(g0,min(g0+50,pages)):
+            stm(n,b'BT /F1 11 Tf 50 400 Td 13 TL '+b''.join(b'(page %d line %d the quick brown fox) Tj T* '%(i+1,k) for k in range(25 if pages>3 else 2))+b'(%s) Tj ET'%word.get(i,b'end'))
+            obj(n+1,b'<< /Type /Page /Parent %d 0 R /Contents %d 0 R >>'%(top,n));kids.append(n+1);n+=2
+        obj(top,b'<< /Type /Pages /Parent 2 0 R /Count %d /MediaBox [0 0 %d 500] /Rotate %d /Resources << /Font << /F1 3 0 R >> >> /Kids [%s] >>'%(len(kids),400+g0//50%3*100,g0//50%2*90,b' '.join(b'%d 0 R'%k for k in kids)));tops.append(top)
+    obj(2,b'<< /Type /Pages /Count %d /Kids [%s] >>'%(pages,b' '.join(b'%d 0 R'%k for k in tops)));x=len(b)
+    b.extend(b'xref\n0 %d\n0000000000 65535 f \n'%n+b''.join(b'%010d 00000 n \n'%o[i] for i in range(1,n))+b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n'%(n,x));open(P(name),'wb').write(b);return P(name)
+def handover(a,path):              # as another start of the program does
+    class CD(C.Structure): _fields_=[('d',C.c_size_t),('n',W.DWORD),('p',C.c_void_p)]
+    b=C.create_unicode_buffer(path);c=CD(int(re.search(r'COPY_TAG,\s*(\w+)',open(os.path.join(ROOT,'src','tabs.s'),encoding='utf-8').read())[1],0),C.sizeof(b),C.cast(b,C.c_void_p));u.SendMessageW(a.h,0x4A,None,C.byref(c))
+def busycard(a,lim=4):             # the card of long work, once it is there
+    t=time.time()
+    while time.time()-t<lim:
+        h=peek(a,'bz_wnd','<Q')
+        if h: return W.HWND(h)
+        time.sleep(.01)
+def idle(a,lim=30):                # until the work is done -> did Windows ever call the window hung, longest time without an answer
+    t=time.time();hg=0;worst=0
+    while time.time()-t<lim:
+        x=time.time();ans=u.SendMessageTimeoutW(a.h,0,0,0,0,3000,C.byref(C.c_size_t()));worst=max(worst,time.time()-x);hg|=u.IsHungAppWindow(a.h);a.alive()
+        if ans and not peek(a,'bz_on') and time.time()-x<.02: return hg,worst
+        time.sleep(.02)
+    return 1,99
+def test_busy():
+    print('--- long work: the window answers, a card shows how far it is');big=bigdoc('big8.pdf',mb=8);many=bigdoc('many2500.pdf',pages=2500,word={2222:b'needle',70:b'thread'})
+    a=App(P('a.pdf'));ok(peek(a,'bz_shown')==0,'a small file: no card');a.kill()
+    os.environ['INKPDF_SLOWIO']='9';a=App(P('a.pdf'));os.environ.pop('INKPDF_SLOWIO')   # every megabyte takes 0.9 s, as on a slow network
+    try:
+        n0=peek(a,'npages');t=time.time();handover(a,big);h=busycard(a);ok(h is not None,'a file that comes slowly: the card')
+        class O: pass
+        o=O();o.h=h;o.alive=a.alive;time.sleep(1);im=App.shot(o);a.busy=im;v=[]
+        ac=lambda im:sum(1 for x in range(0,im.width) if im.getpixel((x,int(im.height*55/122)))==(0x1A,0x5A,0xB8));w1=ac(im);time.sleep(2);w2=ac(App.shot(o))
+        ok(0<w1<w2<im.width,'its bar grows (%d %d of %d)'%(w1,w2,im.width));ok(peek(a,'tab_n')==2 and peek(a,'npages')==0,'not open yet')
+        a.post(0x201,1,a.xy(300,300));a.post(0x202,0,a.xy(300,300));hg,w=idle(a);dt=time.time()-t
+        ok(dt>5.5 and not hg and w<.6,'%.1f s in all, never "not responding", the longest silence %.2f s'%(dt,w));ok(peek(a,'npages')==3 and not peek(a,'bz_wnd','<Q'),'then it is open, the card is gone')
+        p=[W.HWND(peek(a,'hwnd','<Q'))];s=peek(a,'doclen','<Q');a.cmd(87,.8);ok(peek(a,'doclen','<Q')>s,'a page turned')
+        a.post(0x111,2,0,0);h=busycard(a);ok(h is not None,'saving: the card');z=peek(a,'hist_i');a.post(0x111,20,0,.1);ok(peek(a,'hist_i')==z,'Undo meanwhile: not in the middle of it');hg,w=idle(a);time.sleep(.6);ok(not hg and peek(a,'hist_i')==z-1,'but afterwards');ok(open(big,'rb').read()[:8]==b'%PDF-1.4' and os.path.getsize(big)>s and check_pdf.load(big) is not None,'the file is whole')
+        n=peek(a,'tab_n');handover(a,big);h=busycard(a);a.post(0x100,0x1B,0,0);t=time.time();idle(a);time.sleep(.3);ok(time.time()-t<3 and peek(a,'tab_n')==n and peek(a,'npages')==3 and not a.dialog(),'Esc: given up, the tab before is back, no message')
+        n=peek(a,'tab_n');handover(a,big);h=busycard(a);r=[at(a,sym(a,'bz_btn')+4*i,'<i') for i in range(4)];u.PostMessageW(h,0x201,1,C.c_ssize_t(a.xy((r[0]+r[2])//2,(r[1]+r[3])//2)));t=time.time();idle(a);time.sleep(.3);ok(time.time()-t<3 and peek(a,'tab_n')==n and peek(a,'npages')==3,'its button: the same')
+        ok(all(peek(a,x)==0 for x in('bz_on','bz_in','inguard')),'nothing left over')
+    finally: a.kill()
+    a=App(many)
+    try:
+        ok(peek(a,'npages')==2500,'2500 pages')
+        def find(w,t=0): u.SendMessageW(W.HWND(peek(a,'fd_edit','<Q')),0xC,0,C.c_wchar_p(w));time.sleep(t)
+        a.cmd(73);find('needle',.2);idle(a);ok(peek(a,'fd_page')==2222 and peek(a,'pt_ok')==0x100,'a word far behind is found (page %d)'%(peek(a,'fd_page')+1));q=[at(a,sym(a,'fd_rc')+8*i,'<d') for i in range(4)];w=peek(a,'pgw','<Q');sz=(at(a,w+2222*4,'<f'),at(a,peek(a,'pgh','<Q')+2222*4,'<f'))
+        ok(0<=q[0]<q[2]<=sz[0] and 0<=q[1]<q[3]<=sz[1],'its frame lies on the page (%s of %s)'%([round(x) for x in q],sz))
+        poke(a,'pt_ok',-1);poke(a,'an_page',-1);poke(a,'fd_tpage',-1);find('needle ',.2);idle(a);ok(peek(a,'fd_page')==2222 and [at(a,sym(a,'fd_rc')+8*i,'<d') for i in range(4)]==q,'the same place without the table of pages')
+        poke(a,'pt_ok',0)
+        poke(a,'fd_tpage',-1);a.cmd(9);a.cmd(73);find('zzz');e=W.HWND(peek(a,'fd_edit','<Q'));idle(a);ok(peek(a,'fd_state')==2,'a word that is nowhere')
+        t=time.time();u.SendMessageTimeoutW(e,0xC,0,C.c_wchar_p('zzzq'),0,1,C.byref(C.c_size_t()));full=0
+        u.PostMessageW(e,0x100,0x27,0);idle(a);time.sleep(.1);ok(peek(a,'fd_state')!=2 or time.time()-t>1.5,'a key pressed while it looks: the search makes way')
+    finally: a.kill()
 def M_lines(f):
     import pymupdf as M
     return [(l['dir'],[s['text'] for s in l['spans']]) for b in M.open(f)[0].get_text('dict')['blocks'] for l in b.get('lines',[])]
@@ -1867,7 +1928,7 @@ except OSError: pass
 try:
     if os.environ.get('INKPDF_ONLY'): globals()[os.environ['INKPDF_ONLY']]()
     else:
-        test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_edit('al.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_capbar();test_capbar2();test_clipcopy();test_capture();test_keys();test_rich();test_richbad();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard();test_rate()
+        test_pan();test_edit('a.pdf');test_edit('ax.pdf');test_edit('al.pdf');test_panel();test_tree();test_merge();test_bar();test_stamp();test_overview();test_pageview();test_show();test_palette();test_tabs();test_tabmove();test_select();test_panes();test_dock();test_detach();test_tabsel();test_find();test_recent();test_covers();test_lang();test_panelpref();test_pick();test_capbar();test_capbar2();test_clipcopy();test_capture();test_keys();test_rich();test_richbad();test_panelslide();test_panelfit();test_tools();test_fontfind();test_mask();test_fitwidth();test_multicopy();test_drawhl();test_maskfind();test_maskclick();test_maskfinal();test_tooldbl();test_print();test_preview();test_export();test_exporttab();test_exportimg();test_hands();test_updcard();test_rate();test_busy()
 finally:
     for n in _cn:
         try: winreg.DeleteValue(_ck,n)

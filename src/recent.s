@@ -401,7 +401,14 @@ PROC rc_click
 2: lea rax,[rip+rc_ptr]
  mov rsi,[rax+rbx*8]
  inv lstrcpynW,+rc_tmp,rsi,1024
- inv GetFileAttributesW,+rc_tmp
+ STR rcx,"파일을 찾는 중"     # (a place in the network that is gone takes its time)
+ inv bz_begin,rcx,BZ_CAN
+ lea rax,[rip+rc_tmp]
+ mov [rip+io_path],rax
+ inv io_run,+io_attr
+ call bz_end
+ cmp dword ptr [rip+bz_stop],0
+ jne 4f
  cmp eax,-1
  jne 3f
  inv rc_put,0,rbx          # gone: off the list
@@ -412,7 +419,7 @@ PROC rc_click
  LEAVE_
 3: mov dword ptr [rip+rc_hot],-1
  inv tab_open,+rc_tmp
- mov eax,1
+4: mov eax,1
  LEAVE_
 8: xor eax,eax
  LEAVE_

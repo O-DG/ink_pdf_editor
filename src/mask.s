@@ -562,10 +562,13 @@ PROC mk_scan
  xor r13d,r13d
  mov dword ptr [rip+mk_total],0
  mov dword ptr [rip+mk_pages],0
- inv LoadCursorW,0,32514
- inv SetCursor,rax
+ STR rcx,"가릴 곳을 찾는 중"
+ inv bz_begin,rcx,BZ_CAN|BZ_LOCK
 2: cmp r13d,[rip+npages]
  jae 5f
+ inv bz_step,r13,"dword ptr [rip+npages]"
+ test eax,eax
+ jz 5f                     # given up: what was found stays
  inv mk_page,r13,r12
  test eax,eax
  jz 3f
@@ -573,7 +576,8 @@ PROC mk_scan
  inc dword ptr [rip+mk_pages]
 3: inc r13d
  jmp 2b
-5: call set_cursor
+5: call bz_end
+ call set_cursor
  cmp dword ptr [rip+mk_total],0
  jne 6f
  STR rcx,"가릴 곳을 찾지 못했습니다."
@@ -688,7 +692,7 @@ PROC mk_render
 PROC mk_pixels
  mov dword ptr [rip+cmd_mask],1
  inv SetEvent,[rip+ev_work]
- inv WaitForSingleObject,[rip+ev_done],120000
+ inv bz_wait,[rip+ev_done],0,120000
  mov r12,[rip+mk_hg]
  test r12,r12
  jz 8f
@@ -808,6 +812,8 @@ PROC mk_objbegin
 # mk_raster: the pictures of the pages in mk_mpg -> the file mk_rasp. eax = 1 on success
 #  Objects: 1 catalog, 2 page tree; picture k: 3+3k page, 4+3k what draws it, 5+3k the picture
 PROC mk_raster
+ STR rcx,"가린 쪽을 그림으로 바꾸는 중"
+ call bz_say
  mov dword ptr [rip+mk_err],0
  mov qword ptr [rip+mk_off],0
  inv CreateFileW,+mk_rasp,0x40000000,0,0,2,0x80,0
@@ -819,6 +825,7 @@ PROC mk_raster
  xor r13d,r13d             # the picture
 2: cmp r13d,[rip+mk_k]
  jae 6f
+ inv bz_tick,r13,"dword ptr [rip+mk_k]"
  lea rax,[rip+mk_mpg]
  mov ebx,[rax+r13*4]
  mov [rip+mk_rpage],ebx
@@ -1001,35 +1008,8 @@ mk_fm2: .skip 200
 .text
 
 # mk_dump: rcx = path: the document as it is now, boxes and all, written there. eax = 1 on success
-PROC mk_dump,16
- LOC _got,0
- inv CreateFileW,rcx,0x40000000,0,0,2,0x80,0
- cmp rax,-1
- je 9f
- mov r12,rax
- xor r13d,r13d
-2: mov r8,[rip+doclen]
- sub r8,r13
- jz 3f
- mov eax,0x10000000
- cmp r8,rax
- cmova r8,rax
- mov r14,r8
- mov rdx,[rip+docbuf]
- add rdx,r13
- inv WriteFile,r12,rdx,r8,_got,0
- test eax,eax
- jz 7f
- mov eax,[rbp+_got]
- cmp rax,r14
- jne 7f
- add r13,rax
- jmp 2b
-3: inv CloseHandle,r12
- mov eax,1
- LEAVE_
-7: inv CloseHandle,r12
-9: xor eax,eax
+PROC mk_dump
+ inv io_save,rcx,0
  LEAVE_
 
 # ed_maskfinal: (through do_edit) the open document is the file of pictures; the pages of the
@@ -1075,10 +1055,13 @@ PROC mk_final
  je 9f
  cmp dword ptr [rip+mg_on],0
  jne 9f
+ STR rcx,"가린 곳을 확인하는 중"
+ inv bz_begin,rcx,BZ_LOCK
  xor r12d,r12d             # the pages that carry a box
  xor r13d,r13d
 2: cmp r13d,[rip+npages]
  jae 4f
+ inv bz_step,r13,"dword ptr [rip+npages]"
  lea rax,[rip+mk_skip]
  mov byte ptr [rax+r13],0
  inv ob_ensure,r13
@@ -1095,7 +1078,8 @@ PROC mk_final
  jae 4f
 3: inc r13d
  jmp 2b
-4: mov [rip+mk_k],r12d
+4: call bz_end
+ mov [rip+mk_k],r12d
  test r12d,r12d
  jnz 5f
  STR rcx,"가린 곳이 없습니다. 먼저 가릴 곳을 지정하세요."
@@ -1126,8 +1110,8 @@ PROC mk_final
  STR rcx,"%sinkpdf-mask-%X-b.pdf"
  call u8w
  inv wsprintfW,+mk_rasp,rax,+mk_tmp,rsi
- inv LoadCursorW,0,32514
- inv SetCursor,rax
+ STR rcx,"가림을 확정하는 중"
+ inv bz_begin,rcx,0
  lea rcx,[rip+mk_oldp]
  call mk_dump
  test eax,eax
@@ -1151,6 +1135,7 @@ PROC mk_final
  inv open_path,+dlgpath    # the new file, as it is: no steps to undo back into the pictures
  inv DeleteFileW,+mk_oldp
  inv DeleteFileW,+mk_rasp
+ call bz_end
  call set_cursor
  STR rcx,"저장했습니다. 가린 쪽은 그림으로 바뀌었고, 원래 파일은 그대로입니다."
  call mk_say
@@ -1161,6 +1146,7 @@ PROC mk_final
  call set_title
 8: inv DeleteFileW,+mk_oldp
  inv DeleteFileW,+mk_rasp
+ call bz_end
  call set_cursor
  STR rcx,"가림을 확정하지 못했습니다. 문서는 그대로 두었습니다."
  call mk_say

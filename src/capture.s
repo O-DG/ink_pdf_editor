@@ -456,8 +456,12 @@ PROC shot_out
  LEAVE_
 # shot_take: ecx = page: shot_box of it is taken
 PROC shot_take
+ mov ebx,ecx
  mov dword ptr [rip+shot_dpi],300
- call shot_page
+ STR rcx,"그림을 만드는 중"
+ inv bz_begin,rcx,0
+ inv shot_page,rbx
+ call bz_end
  test eax,eax
  jz 8f
  call shot_out
@@ -872,7 +876,10 @@ PROC cs_bitmap,32
  movups [rbp+_b+16],xmm1
  inv shot_ubox,_b
  mov dword ptr [rip+shot_dpi],200
+ STR rcx,"그림을 만드는 중"
+ inv bz_begin,rcx,0
  inv shot_page,"dword ptr [rip+cs_page]"
+ call bz_end
  test eax,eax
  jz 9f
  call shot_dib

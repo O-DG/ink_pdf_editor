@@ -191,6 +191,7 @@ PROC tx_end
  mov ecx,1
 4: cmp ecx,r12d
  jae 6f
+ BZ_BEAT
  mov edx,ecx
 5: test edx,edx
  jz 55f

@@ -379,6 +379,7 @@ PROC interp,0x140          # rcx = STREAM
  xor r12d,r12d             # operand count
  xor r14d,r14d             # start of the current operation
 .Lit_next:
+ BZ_BEAT
  call skipws
  mov rdi,rsi
  call lex

@@ -136,7 +136,10 @@ PROC tab_restore
  lea rdx,[rbx+TB_PATH]
  inv lstrcpynW,+filepath,rdx,1040
  call seal_doc
+ STR rcx,"문서를 여는 중"
+ inv bz_begin,rcx,0
  call load_doc
+ call bz_end
  test eax,eax
  js 8f
  inv EnterCriticalSection,+g_lock
@@ -980,29 +983,9 @@ PROC tab_payload,48
  lea rcx,[rip+tab_xfer+4]
  lea rcx,[rcx+rax*2]
  inv wsprintfW,rcx,rsi,"dword ptr [rbp+_q]"
- inv CreateFileW,+tab_xfer+4,0x40000000,0,0,2,0x80,0
- cmp rax,-1
- je 8f
- mov r12,rax
- xor r13d,r13d
-4: mov r8,[rip+doclen]
- sub r8,r13
- jz 5f
- mov eax,0x10000000
- cmp r8,rax
- cmova r8,rax
- mov r14,r8
- mov rdx,[rip+docbuf]
- add rdx,r13
- inv WriteFile,r12,rdx,r8,_got,0
+ inv io_save,+tab_xfer+4,0
  test eax,eax
- jz 7f
- mov eax,[rbp+_got]
- cmp rax,r14
- jne 7f
- add r13,rax
- jmp 4b
-5: inv CloseHandle,r12
+ jz 8f
 6: mov [rip+tab_xfer],ebx
  inv lstrlenW,+tab_xfer+4
  lea rcx,[rip+tab_xfer+4]
@@ -1014,8 +997,6 @@ PROC tab_payload,48
  sub rax,rcx
  mov [rip+tab_xn],eax
  LEAVE_
-7: inv CloseHandle,r12
- inv DeleteFileW,+tab_xfer+4
 8: xor eax,eax
  LEAVE_
 tab_unpay:                 # the move failed: the temporary copy goes

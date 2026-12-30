@@ -479,7 +479,8 @@ skipval:
  ret
 2: push rbx
  mov ebx,1
-3: call lex
+3: BZ_BEAT
+ call lex
  test eax,eax
  jz 4f
  cmp eax,T_LBR
@@ -761,6 +762,9 @@ strm:
  cmp [rsi],rax
  je 8f
  inc rsi
+ test esi,0xFFFFF
+ jnz 7b
+ call bz_beat
  jmp 7b
 8: cmp rsi,rcx
  cmova rsi,rcx
@@ -1407,6 +1411,7 @@ PROC inflate,0x220         # rcx src, rdx len -> rax, rdx
  jnz .Lin_block
  add rsi,2
 .Lin_block:
+ BZ_BEAT
  cmp dword ptr [rip+inf_over],16
  ja .Lin_end
  NEED
@@ -1688,6 +1693,9 @@ PROC doc_index,32
  LOC _val,8
  LOC _left,16              # how much may be read twice (values that never end)
  LOC _ofs,24
+ mov dword ptr [rip+pt_ok],0
+ STR rcx,"문서 구조를 읽는 중"
+ call bz_say
  mov ecx,[rip+objmax]      # forget the old index
  add ecx,ecx
  mov rdi,[rip+objtab]
@@ -1716,7 +1724,18 @@ PROC doc_index,32
  je .Lix_t
 .Lix_skip:
  inc rsi
+ test esi,0xFFFFF
+ jnz .Lix_loop
+ call .Lix_tick
  jmp .Lix_loop
+.Lix_tick:                 # how far
+ sub rsp,40
+ mov rcx,rsi
+ sub rcx,[rip+docbuf]
+ mov rdx,[rip+doclen]
+ call bz_tick
+ add rsp,40
+ ret
 .Lix_t:
  mov rax,0x72656C69617274   # "trailer"
  mov rcx,[rsi]
@@ -1734,6 +1753,7 @@ PROC doc_index,32
 .Lix_o:
  cmp word ptr [rsi+1],0x6A62 # "bj"
  jne .Lix_skip
+ call .Lix_tick
  mov rdi,rsi               # walk back over "num gen "
  lea r11,[rip+ctab]
  mov r10,[rip+docbuf]
@@ -1827,6 +1847,7 @@ PROC doc_index,32
  jae .Lix_ok
  lea rax,[rip+oslist]
  mov r13,[rax+r15*8]
+ inv bz_tick,r15,[rbp+_nos]
  inc r15
  shl r13,4
  add r13,[rip+objtab]
@@ -1947,7 +1968,63 @@ backnum:                   # rdi back over digits -> eax value; ZF set if none
 # ---- page tree ---------------------------------------------------------------
 # page_find: ecx = index -> pg_num, pg_ptr and inherited pg_attr[4]
 #            (Resources, MediaBox, CropBox, Rotate)
+#            Walking to a page passes all before it: after some calls the leaves are put into a
+#            table (pt_*), from where they come at once; reading every page of a large file
+#            (find, mask) took most of its time here
+.set PTSIZE,48             # address, number, attributes
+.data
+ .globl pt_ok
+pt_ok: .long 0             # 0 not tried, 1.. calls so far, -1 no table, 0x100 there
+pt_on: .long 0             # it is being made
+pt_n: .long 0
+.bss
+ .p2align 4
+pt_tab: .skip MAXPAGES*PTSIZE
+.text
 PROC page_find
+ mov ebx,ecx
+ mov eax,[rip+pt_ok]
+ test eax,eax
+ js 5f
+ cmp eax,0x100
+ je 3f
+ inc eax
+ mov [rip+pt_ok],eax
+ cmp eax,8
+ jb 5f
+ mov dword ptr [rip+pt_ok],-1
+ mov dword ptr [rip+pt_n],0
+ mov dword ptr [rip+pt_on],1
+ call .Lpf_walk
+ mov dword ptr [rip+pt_on],0
+ test eax,eax              # ended before all was seen
+ jnz 5f
+ mov eax,[rip+pt_n]        # another number than the renderer has: the file is not in order
+ cmp eax,[rip+npages]
+ jne 5f
+ mov dword ptr [rip+pt_ok],0x100
+3: cmp ebx,[rip+pt_n]
+ jae 5f
+ imul eax,ebx,PTSIZE
+ lea rdx,[rip+pt_tab]
+ add rdx,rax
+ mov rax,[rdx]
+ mov [rip+pg_ptr],rax
+ mov eax,[rdx+8]
+ mov [rip+pg_num],eax
+ movups xmm0,[rdx+16]
+ movups [rip+pg_attr],xmm0
+ movups xmm0,[rdx+32]
+ movups [rip+pg_attr+16],xmm0
+ LEAVE_
+5: mov dword ptr [rip+pt_on],0
+ mov ecx,ebx
+ call .Lpf_walk
+ test eax,eax
+ jnz 2f
+ THROW E_STRUCT
+2: LEAVE_
+.Lpf_walk:                 # ecx = page -> eax = 1 when it was found
  mov [rip+pw_left],ecx
  mov dword ptr [rip+pw_depth],0
  mov dword ptr [rip+co_nodes],0
@@ -1958,11 +2035,7 @@ PROC page_find
  mov rax,[rip+trailer]
  DGETR Root
  DGET Pages
- call pagewalk
- test eax,eax
- jnz 2f
- THROW E_STRUCT
-2: LEAVE_
+ jmp pagewalk
 pagewalk:                  # rax = raw node -> eax = 1 when the page was found
  push rbx
  push rsi
@@ -1975,12 +2048,17 @@ pagewalk:                  # rax = raw node -> eax = 1 when the page was found
  inc dword ptr [rip+co_nodes] # a tree that runs in circles
  cmp dword ptr [rip+co_nodes],MAXPAGES*2
  jbe 1f
+ cmp dword ptr [rip+pt_on],0
+ jne .Lpw_stop
  THROW E_STRUCT
-1: mov r12d,[rip+resnum]
+1: BZ_BEAT
+ mov r12d,[rip+resnum]
  DGETR Kids
  mov rdi,rax
  test rax,rax
  jz 2f
+ cmp dword ptr [rip+pt_on],0
+ jne 2f
  mov rax,rbx
  DGET Count
  call getnum
@@ -2008,12 +2086,29 @@ pagewalk:                  # rax = raw node -> eax = 1 when the page was found
  .endr
  test rdi,rdi
  jnz 3f
- cmp dword ptr [rip+pw_left],0
+ cmp dword ptr [rip+pt_on],0
+ je 55f
+ mov eax,[rip+pt_n]        # a leaf for the table
+ cmp eax,MAXPAGES
+ jae .Lpw_found
+ inc dword ptr [rip+pt_n]
+ imul eax,eax,PTSIZE
+ lea rdx,[rip+pt_tab]
+ add rdx,rax
+ mov [rdx],rbx
+ mov [rdx+8],r12
+ movups xmm0,[rip+pg_attr]
+ movups [rdx+16],xmm0
+ movups xmm0,[rip+pg_attr+16]
+ movups [rdx+32],xmm0
+ jmp 8f
+55: cmp dword ptr [rip+pw_left],0
  jne 6f
  mov [rip+pg_ptr],rbx
  mov [rip+pg_num],r12d
 .Lpw_found:
  add rsp,32
+.Lpw_stop:
  mov eax,1
  jmp .Lpw_ret
 6: dec dword ptr [rip+pw_left]

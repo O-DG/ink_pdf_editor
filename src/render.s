@@ -60,10 +60,17 @@ PROC render_init
  LEAVE_
 
 # load_doc: (re)open the renderer on the current document buffer. eax = HRESULT
+.data
+ .p2align 3
+ld_pos: .quad 0,0          # pages whose size is read, and all
+.text
 PROC load_doc
+ xor eax,eax
+ mov [rip+ld_pos],rax
+ mov [rip+ld_pos+8],rax
  mov dword ptr [rip+cmd_load],1
  inv SetEvent,[rip+ev_work]
- inv WaitForSingleObject,[rip+ev_done],~0
+ inv bz_wait,[rip+ev_done],+ld_pos,0
  mov eax,[rip+load_hr]
  LEAVE_
 
@@ -187,7 +194,10 @@ PROC do_load,64
  jbe 3f
  mov dword ptr [rip+new_npages],MAXPAGES
 3: xor ebx,ebx              # page sizes in DIP
-4: cmp ebx,[rip+new_npages]
+4: mov eax,[rip+new_npages]
+ mov [rip+ld_pos],rbx
+ mov [rip+ld_pos+8],rax
+ cmp ebx,eax
  jae 8f
  mov dword ptr [rbp+_size],0x44000000 # 512 fallback
  mov dword ptr [rbp+_size+4],0x44000000

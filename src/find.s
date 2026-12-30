@@ -202,9 +202,17 @@ PROC fd_find,16
  test r15d,r15d
  jns 3f
  mov r13d,0x7FFFFFFF
-3: mov ebx,[rip+npages]    # every page once, and the first again for the part before
+3: STR rcx,"찾는 중"
+ inv bz_begin,rcx,BZ_CAN|BZ_LOCK|BZ_KEYS
+ mov ebx,[rip+npages]      # every page once, and the first again for the part before
  inc ebx
-4: inv fd_build,r12
+4: mov edx,[rip+npages]
+ lea ecx,[rdx+1]
+ sub ecx,ebx
+ call bz_step
+ test eax,eax
+ jz 8f
+ inv fd_build,r12
  mov eax,[rip+fd_tn]
  sub eax,[rip+fd_qn]
  js 6f
@@ -248,9 +256,16 @@ PROC fd_find,16
  jnz 4b
  mov dword ptr [rip+fd_state],2 # nowhere
  mov dword ptr [rip+fd_page],-1
+81: call bz_end
  call redraw
  LEAVE_
-7: mov [rip+fd_page],r12d
+8: test r15d,r15d          # given up: the hit there was stays, unless the words changed
+ jnz 81b
+ mov dword ptr [rip+fd_state],0
+ mov dword ptr [rip+fd_page],-1
+ jmp 81b
+7: call bz_end
+ mov [rip+fd_page],r12d
  mov [rip+fd_pos],r13d
  mov rax,[rip+docbuf]
  mov [rip+fd_hbuf],rax
